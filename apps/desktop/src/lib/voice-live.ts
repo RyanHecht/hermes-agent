@@ -70,6 +70,21 @@ export interface VoiceLiveHandlers {
   onSpeakingChange?: (speaking: boolean) => void
 }
 
+/**
+ * How a spoken result fared. `confirmed`: every chunk was acknowledged
+ * (`session.commentary.appended`), so the voice has it in context. That is
+ * injection, not playback; the vendor never confirms audio. `unconfirmed`:
+ * sent on an open channel, but no acknowledgement came in time (the
+ * session may be in standby, or its data channel may not carry acks); it is
+ * not sent again, so the voice never says it twice. `failed`: it did not reach
+ * the voice, and the caller must say so.
+ */
+export type CommentaryDelivery =
+  | { status: 'confirmed' | 'unconfirmed' }
+  | { status: 'failed'; reason: 'channel_unavailable' | 'closed' | 'incomplete' | 'rejected'; detail?: string }
+
+type AppendOutcome = 'acked' | 'closed' | 'incomplete' | 'timeout' | { rejected: string }
+
 const CLOSE_TIMEOUT_MS = 15_000
 const ICE_GATHER_TIMEOUT_MS = 10_000
 // Vendor cap: 500 tokens per append. ~4 chars/token, keep headroom.
@@ -77,6 +92,17 @@ const APPEND_CHAR_LIMIT = 1_400
 // How much conversation the backend receives per delegation.
 const CONTEXT_WINDOW_MS = 5 * 60_000
 const CONTEXT_MAX_FRAGMENTS = 80
+// Delivery of a spoken result (`deliver`). The acknowledgement normally follows
+// within the length of the update on the session timeline; the timer does not
+// run while the session is in standby, where the timeline (and the ack) waits.
+const ACK_TIMEOUT_MS = 10_000
+// How long a send waits for the data channel to be open before it gives up.
+const CHANNEL_WAIT_MS = 10_000
+const CHANNEL_POLL_MS = 100
+// `context_injection_incomplete` or a refused send: this many tries per chunk,
+// backing off from RETRY_BASE_MS.
+const MAX_APPEND_ATTEMPTS = 4
+const RETRY_BASE_MS = 400
 
 export async function fetchVoiceLiveStatus(): Promise<null | VoiceLiveStatus> {
   try {
@@ -179,6 +205,8 @@ export function toLiveHistory(
   return out
 }
 
+const delay = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms))
+
 async function waitForIceGathering(connection: RTCPeerConnection): Promise<void> {
   if (connection.iceGatheringState === 'complete') {
     return
@@ -223,6 +251,8 @@ export class VoiceLiveSession {
   private microphone: null | MediaStream = null
   private closeTimer: null | number = null
   private finalized = false
+  /** `close()` was called: appends still pending get errors now, which is not a reason to resend. */
+  private closing = false
   private started = false
   private eventCounter = 0
   private transcript: LiveTranscriptFragment[] = []
@@ -230,6 +260,10 @@ export class VoiceLiveSession {
   private analyser: null | AnalyserNode = null
   private audioContext: null | AudioContext = null
   private lastSpeaking = false
+  /** Outgoing appends waiting for their acknowledgement, by event id. */
+  private readonly pendingAppends = new Map<string, (outcome: AppendOutcome) => void>()
+  /** `session.paused` (standby) until `session.resumed`. */
+  private paused = false
   sessionId: null | string = null
   /** The delegation currently being answered by Hermes; late results for an
    *  older id are dropped by the conversation hook. */
@@ -257,9 +291,120 @@ export class VoiceLiveSession {
       return false
     }
 
-    this.events.send(JSON.stringify(event))
+    try {
+      this.events.send(JSON.stringify(event))
+    } catch {
+      // The channel closed between the check and the send (InvalidStateError).
+      return false
+    }
 
     return true
+  }
+
+  /** Resolves true once the data channel is open; false when the session ended or it stayed shut. */
+  private async waitForChannel(): Promise<boolean> {
+    const deadline = Date.now() + CHANNEL_WAIT_MS
+
+    while (!this.finalized) {
+      if (this.events?.readyState === 'open') {
+        return true
+      }
+
+      if (Date.now() >= deadline) {
+        return false
+      }
+
+      await delay(CHANNEL_POLL_MS)
+    }
+
+    return false
+  }
+
+  /** The vendor's verdict on one outgoing append: its ack, an error naming it, the session's end,
+   *  or nothing within ACK_TIMEOUT_MS of unpaused session time. */
+  private awaitAppend(eventId: string): Promise<AppendOutcome> {
+    return new Promise(resolve => {
+      let timer: null | number = null
+
+      const arm = () => {
+        timer = window.setTimeout(() => {
+          if (this.paused && !this.finalized) {
+            arm()
+          } else {
+            settle('timeout')
+          }
+        }, ACK_TIMEOUT_MS)
+      }
+
+      const settle = (outcome: AppendOutcome) => {
+        if (timer !== null) {
+          window.clearTimeout(timer)
+          timer = null
+        }
+
+        this.pendingAppends.delete(eventId)
+        resolve(outcome)
+      }
+
+      this.pendingAppends.set(eventId, settle)
+      arm()
+    })
+  }
+
+  /** One commentary chunk, re-sent while the vendor reports it incomplete or the channel refuses it. */
+  private async deliverChunk(delegationId: null | string, chunk: string): Promise<CommentaryDelivery> {
+    let failure: CommentaryDelivery = { reason: 'channel_unavailable', status: 'failed' }
+
+    for (let attempt = 0; attempt < MAX_APPEND_ATTEMPTS; attempt += 1) {
+      if (attempt > 0) {
+        await delay(RETRY_BASE_MS * 2 ** (attempt - 1))
+      }
+
+      if (this.finalized || this.closing || !(await this.waitForChannel())) {
+        return this.finalized || this.closing ? { reason: 'closed', status: 'failed' } : failure
+      }
+
+      const eventId = this.nextEventId('say')
+      const outcome = this.awaitAppend(eventId)
+
+      const sent = this.send({
+        content: chunk,
+        delegation_id: delegationId,
+        event_id: eventId,
+        type: 'session.commentary.append'
+      })
+
+      if (!sent) {
+        this.pendingAppends.get(eventId)?.('closed')
+        await outcome
+
+        continue
+      }
+
+      const result = await outcome
+
+      if (result === 'acked') {
+        return { status: 'confirmed' }
+      }
+
+      if (result === 'timeout') {
+        return { status: 'unconfirmed' }
+      }
+
+      if (result === 'closed') {
+        return { reason: 'closed', status: 'failed' }
+      }
+
+      if (result === 'incomplete') {
+        failure = { reason: 'incomplete', status: 'failed' }
+
+        continue
+      }
+
+      return { detail: result.rejected, reason: 'rejected', status: 'failed' }
+    }
+
+    return this.finalized || this.closing ? { reason: 'closed', status: 'failed' } : failure
   }
 
   /** Recent conversation, oldest first, bounded by time and count. */
@@ -431,18 +576,10 @@ export class VoiceLiveSession {
         return
       }
 
-      case 'error': {
-        const code = event.error?.code ?? ''
-
-        // Late appends after our own close are expected noise.
-        if (code === 'context_injection_incomplete') {
-          return
-        }
-
-        this.handlers.onError(event.error?.message ?? 'GPT-Live error', false)
+      case 'error':
+        this.handleError(event)
 
         return
-      }
 
       case 'session.closed':
         this.finish(event.reason ?? 'closed', event.usage?.seconds ?? null)
@@ -450,7 +587,36 @@ export class VoiceLiveSession {
         return
 
       default:
+        this.handleDeliveryEvent(event)
+
         return
+    }
+  }
+
+  /** Acknowledgements and standby, which the result delivery (`speak`) waits on. */
+  private handleDeliveryEvent(event: LiveServerEvent): void {
+    if (event.type === 'session.commentary.appended') {
+      this.pendingAppends.get(event.client_event_id ?? '')?.('acked')
+    } else if (event.type === 'session.paused' || event.type === 'session.resumed') {
+      this.paused = event.type === 'session.paused'
+    }
+  }
+
+  private handleError(event: LiveServerEvent): void {
+    const code = event.error?.code ?? ''
+    const settle = this.pendingAppends.get(event.error?.client_event_id ?? event.client_event_id ?? '')
+
+    // An error about a result we are delivering belongs to that delivery: it retries or
+    // reports the failure itself, so no second toast here.
+    if (settle) {
+      settle(code === 'context_injection_incomplete' ? 'incomplete' : { rejected: event.error?.message ?? code })
+
+      return
+    }
+
+    // Late appends after our own close are expected noise.
+    if (code !== 'context_injection_incomplete') {
+      this.handlers.onError(event.error?.message ?? 'GPT-Live error', false)
     }
   }
 
@@ -468,16 +634,26 @@ export class VoiceLiveSession {
     }
   }
 
-  /** A result the voice should say aloud (paraphrased). */
-  speak(delegationId: null | string, content: string): void {
+  /**
+   * A result the voice should say aloud (paraphrased), chunk by chunk in order. Each chunk waits
+   * for an open data channel and for its acknowledgement; `context_injection_incomplete` and
+   * refused sends are retried with backoff. Never resolves `confirmed` for text that did not
+   * reach the voice: the caller reports a `failed` result instead of treating it as spoken.
+   */
+  async speak(delegationId: null | string, content: string): Promise<CommentaryDelivery> {
+    let unconfirmed = false
+
     for (const chunk of chunkForCommentary(content)) {
-      this.send({
-        content: chunk,
-        delegation_id: delegationId,
-        event_id: this.nextEventId('say'),
-        type: 'session.commentary.append'
-      })
+      const result = await this.deliverChunk(delegationId, chunk)
+
+      if (result.status === 'failed') {
+        return result
+      }
+
+      unconfirmed ||= result.status === 'unconfirmed'
     }
+
+    return { status: unconfirmed ? 'unconfirmed' : 'confirmed' }
   }
 
   /** Steer the live persona mid-conversation (session-wide). */
@@ -511,6 +687,8 @@ export class VoiceLiveSession {
       return
     }
 
+    this.closing = true
+
     if (!this.send({ type: 'session.close' })) {
       this.finish('close_requested', null)
 
@@ -526,6 +704,10 @@ export class VoiceLiveSession {
     }
 
     this.finalized = true
+
+    for (const settle of [...this.pendingAppends.values()]) {
+      settle('closed')
+    }
 
     if (this.closeTimer) {
       window.clearTimeout(this.closeTimer)

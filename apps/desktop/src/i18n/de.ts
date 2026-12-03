@@ -533,6 +533,7 @@ export const deOverrides = {
       liveEndedClosed: 'Die Live-Sprach-Session wurde vom Dienst geschlossen.',
       liveError: 'Live-Sprache',
       liveDelegationFailed: 'Anfrage konnte nicht an Hermes übergeben werden',
+      liveReplyUndelivered: 'Die Antwort von Hermes konnte nicht an die Stimme übergeben werden. Sie steht im Chat.',
       liveUnavailable: reason =>
         `GPT-Live-Sprachchat ist nicht verfügbar: ${reason}. Stattdessen wird Sprache-zu-Text verwendet.`
     },

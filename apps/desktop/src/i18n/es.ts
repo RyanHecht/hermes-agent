@@ -536,6 +536,7 @@ export const esOverrides = {
       liveEndedClosed: 'El servicio cerró la sesión de voz en vivo.',
       liveError: 'Voz en vivo',
       liveDelegationFailed: 'No se pudo pasar la solicitud a Hermes',
+      liveReplyUndelivered: 'No se pudo pasar la respuesta de Hermes a la voz. Está en el chat.',
       liveUnavailable: reason =>
         `El chat de voz GPT-Live no está disponible: ${reason}. Se usará voz a texto en su lugar.`
     },

@@ -13,6 +13,7 @@ import {
 } from '@/lib/spoken-reply'
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { toLiveHistory } from '@/lib/voice-live'
+import { countUserRows, liveTurnReply } from '@/lib/voice-live-reply'
 import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
 import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
 import { resetBrowseState } from '@/store/composer-input-history'
@@ -254,8 +255,9 @@ export function useComposerVoice({
     onInterrupt,
     onStopWord: () => setVoiceConversationActive(false),
     onSubmit: submitLiveDelegation,
-    pendingResponse: pendingTurnResponse,
-    seedHistory: seedLiveHistory
+    seedHistory: seedLiveHistory,
+    turnReply: userRowsBefore => liveTurnReply($messages.get(), userRowsBefore),
+    userRowCount: () => countUserRows($messages.get())
   })
 
   const conversation = liveEngineActive ? liveConversation : chainedConversation

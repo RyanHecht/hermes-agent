@@ -52,8 +52,9 @@ function mountLive(wrapper?: ({ children }: { children: ReactNode }) => ReactNod
         consumePendingResponse: vi.fn(),
         enabled: true,
         onSubmit: vi.fn(),
-        pendingResponse: () => null,
-        seedHistory: () => []
+        seedHistory: () => [],
+        turnReply: () => null,
+        userRowCount: () => 0
       }),
     wrapper ? { wrapper } : undefined
   )
