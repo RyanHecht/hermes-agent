@@ -502,6 +502,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       liveEndedClosed: string
       liveError: string
       liveDelegationFailed: string
+      liveReplyUndelivered: string
       liveUnavailable: (reason: string) => string
     }
     // Native OS notification copy (titles + generic fallback bodies). Dynamic

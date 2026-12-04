@@ -936,6 +936,7 @@
   "notifications.sharedProfileWarning": ["de","es","fr"],
   "notifications.updateReadyMessageAppInstaller": ["ar","de","es","fr","ja","ru","zh-hant"],
   "notifications.voice.liveDelegationFailed": ["ar","ja","ru","zh-hant"],
+  "notifications.voice.liveReplyUndelivered": ["ar","ja","ru","zh-hant"],
   "notifications.voice.liveEnded": ["ar","ja","ru","zh-hant"],
   "notifications.voice.liveEndedClosed": ["ar","ja","ru","zh-hant"],
   "notifications.voice.liveEndedConnectionLost": ["ar","ja","ru","zh-hant"],

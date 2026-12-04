@@ -473,6 +473,7 @@ export const en: Translations = {
       liveEndedClosed: 'The live voice session was closed by the service.',
       liveError: 'Live voice',
       liveDelegationFailed: 'Could not hand the request to Hermes',
+      liveReplyUndelivered: "Hermes's answer could not be passed to the voice. It's in the chat.",
       liveUnavailable: reason => `GPT-Live voice chat is not available: ${reason}. Using speech-to-text instead.`
     },
     native: {

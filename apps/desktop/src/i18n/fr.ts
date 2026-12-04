@@ -486,6 +486,7 @@ export const frOverrides = {
       liveEndedClosed: 'La session vocale en direct a été fermée par le service.',
       liveError: 'Voix en direct',
       liveDelegationFailed: 'Impossible de transmettre la demande à Hermes',
+      liveReplyUndelivered: 'La réponse de Hermes n’a pas pu être transmise à la voix. Elle est dans le chat.',
       liveUnavailable: reason =>
         `Le chat vocal GPT-Live n'est pas disponible : ${reason}. Utilisation de la reconnaissance vocale à la place.`
     },
