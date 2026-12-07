@@ -195,7 +195,9 @@ export function useComposerVoice({
     triggerHaptic('submit')
     resetBrowseState(sessionId)
     clearDraft()
-    await onSubmit(text, { surface: 'voice-live', voiceContext })
+    // Whether this tab is in view: the gateway tells the model to put what is better seen than heard
+    // after the screen marker (shown in the chat, never spoken), or to say everything when it is not.
+    await onSubmit(text, { screen: document.visibilityState === 'visible', surface: 'voice-live', voiceContext })
   }
 
   /** Recent text turns of this chat, as GPT-Live startup history. */

@@ -12198,6 +12198,18 @@
             "title": "Voice Turn",
             "type": "boolean"
           },
+          "screen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Screen"
+          },
           "display_kind": {
             "anyOf": [
               {
@@ -35874,6 +35886,18 @@
             ],
             "default": null,
             "title": "Voice Turn"
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Screen"
           },
           "title_preview": {
             "anyOf": [

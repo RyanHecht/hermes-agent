@@ -872,6 +872,9 @@ export interface SubmitTextOptions {
   /** With `surface: 'voice-live'`: the recent spoken exchange, appended to the
    *  model-bound note by the gateway (never persisted, never rendered). */
   voiceContext?: string
+  /** With `surface: 'voice-live'`: whether the chat is in view. The voice then speaks only the
+   *  reply's part before the screen marker (`spokenPart`); false: the user only hears the reply. */
+  screen?: boolean
   /** A spoken turn from the chained voice conversation: the gateway runs it on
    *  `auxiliary.voice_chat` (the session model when that slot is on auto). */
   voiceTurn?: boolean

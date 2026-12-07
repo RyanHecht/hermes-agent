@@ -265,6 +265,9 @@ class CanonicalSubmitParams(CanonicalSessionParams):
     voice_context: str | None = None
     interrupted: bool = False
     voice_turn: bool = False
+    # A spoken turn's screen (``gateway/session_surface.py``): true when the chat is in view and the client
+    # shows the reply's part after the screen marker instead of speaking it, false when the user only hears.
+    screen: bool | None = None
     # Desktop composer presentation, committed per admission (``display_v1``): a hidden widget
     # intent persists ``display_kind=hidden`` (never a user bubble); a large paste's preview is
     # titler input only, never model input.

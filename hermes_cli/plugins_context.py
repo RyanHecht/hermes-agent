@@ -455,6 +455,12 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         from hermes_cli.plugin_session import turn_client
         return turn_client()
 
+    def turn_surface(self) -> dict:
+        """Where the user is for the running turn (``plugin_session.turn_surface``).
+        Under ``plugins.isolation: host`` this runs in the gateway, in the calling hook's context."""
+        from hermes_cli.plugin_session import turn_surface
+        return turn_surface()
+
     def turn_origin(self) -> str | None:
         """The Hermes producer of the running turn (``plugin_session.turn_origin``).
         Under ``plugins.isolation: host`` this runs in the gateway, in the calling hook's context."""

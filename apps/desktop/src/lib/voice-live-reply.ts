@@ -24,6 +24,25 @@ export interface LiveTurnReply {
   failed: boolean
 }
 
+/** The line a reply puts between what is said and what is only shown (`gateway/session_surface.py`
+ *  `SCREEN_MARKER`, taught to the model when the delegation says the chat is on screen). A Markdown
+ *  comment, so the chat bubble renders nothing for it. */
+const SCREEN_MARKER = /^[ \t]*\[\/\/\]:[ \t]*#[ \t]*\(screen\)[ \t]*$/m
+
+/** Said when a reply put everything on screen and nothing before the marker. */
+export const ON_SCREEN_ONLY = 'The answer is on your screen.'
+
+/** The part of a reply the voice says: everything before the screen marker (all of it without one). */
+export function spokenPart(text: string): string {
+  const marker = SCREEN_MARKER.exec(text)
+
+  if (!marker) {
+    return text
+  }
+
+  return text.slice(0, marker.index).trim() || ON_SCREEN_ONLY
+}
+
 /** How many user rows the chat has: the anchor a delegation records before it submits. */
 export function countUserRows(messages: ChatMessage[]): number {
   return messages.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0)
