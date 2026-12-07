@@ -492,6 +492,32 @@ CREATE TABLE IF NOT EXISTS resumable_subagents (
     expires_at REAL
 );
 
+-- What was said on a live voice call (persistence.conversation.voice_transcripts): one row per
+-- utterance, both speakers, including turns the voice model answered itself. A record for search
+-- and review, never the transcript: no read of ``messages`` sees it, so the model context, the chat
+-- display and the prompt cache are untouched. ``delegation_id`` is set on the user utterance that
+-- became a Hermes turn and on the assistant utterance that relayed its answer.
+CREATE TABLE IF NOT EXISTS voice_transcripts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    call_id TEXT NOT NULL,
+    utterance_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    speaker TEXT NOT NULL CHECK (speaker IN ('user','assistant')),
+    text TEXT NOT NULL,
+    delegation_id TEXT,
+    start_ms INTEGER,
+    end_ms INTEGER,
+    surface TEXT NOT NULL,
+    client TEXT,
+    recorded_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    UNIQUE (session_id, call_id, utterance_id)
+);
+CREATE INDEX IF NOT EXISTS idx_voice_transcripts_call ON voice_transcripts(call_id, utterance_id);
+CREATE INDEX IF NOT EXISTS idx_voice_transcripts_session ON voice_transcripts(session_id, call_id, seq);
+CREATE INDEX IF NOT EXISTS idx_voice_transcripts_recorded ON voice_transcripts(recorded_at);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_source ON sessions(source);
 CREATE INDEX IF NOT EXISTS idx_sessions_source_id ON sessions(source, id);
 CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);

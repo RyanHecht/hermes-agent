@@ -329,8 +329,50 @@ async def _connection_card(authority, ws, reader, sid, marker, receipt):
     receipt['card'] = True
 
 
+async def _voice_transcript(authority, ws, reader, sid, marker, receipt):
+    from tests.gateway.fixtures.local_recovery_probe import rpc
+    from gateway.session_ancillary import physical_target
+    from gateway.session_contract import SessionRef
+    store = authority.persistence
+    target = physical_target(authority, SessionRef(authority.profile_id, sid))
+    seed_messages(store, target, {'role': 'user', 'content': 'TYPED_TEXT'})
+    secret = 'sk-proj-' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6'
+    said = [{'id': 'u1', 'seq': 1, 'speaker': 'user', 'text': f'hi, my key is {secret}', 'start_ms': 0, 'end_ms': 900},
+            {'id': 'a1', 'seq': 2, 'speaker': 'assistant', 'text': 'VOICE_ANSWERED_ITSELF'},
+            {'id': 'u2', 'seq': 3, 'speaker': 'user', 'text': 'check the build', 'delegation_id': 'del_1'},
+            {'id': 'blank', 'seq': 4, 'speaker': 'assistant', 'text': '  '}]
+    call = {'session_id': sid, 'call_id': 'sess_live_1', 'surface': 'voice-live'}
+    recorded = await rpc(ws, 'voice.transcript.record', **call, utterances=said)
+    assert recorded.get('result') == {'stored': True, 'written': 3}, recorded
+    rows = store.voice_transcripts.read([target])
+    assert [(r.utterance_id, r.answered_by) for r in rows] == [('u1', 'voice'), ('a1', 'voice'), ('u2', 'hermes')]
+    assert secret not in rows[0].text and rows[0].text.startswith('hi, my key is'), rows[0].text
+    assert {r.surface for r in rows} == {'voice-live'}
+    # Never the transcript: the conversation is still exactly what was typed.
+    assert [row['content'] for row in transcript_rows(store, target)] == ['TYPED_TEXT']
+    again = await rpc(ws, 'voice.transcript.record', **call, utterances=said[1:3])
+    assert again.get('result') == {'stored': True, 'written': 0}, again
+    for params, reason in [({'utterances': [{'id': 'x', 'seq': 1, 'speaker': 'robot', 'text': 'x'}]}, 'invalid_params'),
+                           ({'utterances': [], 'surface': 'hud', 'extra': 1}, 'invalid_params'),
+                           ({'utterances': [], 'profile': 'foreign'}, 'profile_mismatch')]:
+        denied = await rpc(ws, 'voice.transcript.record', **{**call, **params})
+        assert _error(denied) == reason, (params, denied)
+    unknown = await rpc(ws, 'voice.transcript.record', **{**call, 'session_id': 'no-such-session'}, utterances=said)
+    assert _error(unknown) == 'not_found', unknown
+    denied = await _call(reader, 'voice.transcript.record', **call, utterances=said)
+    assert _error(denied) == 'permission_denied', denied
+    home = Path(os.environ['HERMES_HOME'])
+    config = home / 'config.yaml'
+    config.write_text(config.read_text(encoding='utf-8') + 'voice:\n  store_live_transcript: false\n', encoding='utf-8')
+    off = await rpc(ws, 'voice.transcript.record', **call,
+                    utterances=[{'id': 'u9', 'seq': 9, 'speaker': 'user', 'text': 'not kept'}])
+    assert off.get('result') == {'stored': False, 'written': 0}, off
+    assert 'u9' not in {r.utterance_id for r in store.voice_transcripts.read([target])}
+    receipt['voice_transcript'] = True
+
+
 MODES = {'react': _react, 'control': _control, 'control_refusals': _control_refusals, 'commands': _commands,
-         'connection_card': _connection_card}
+         'connection_card': _connection_card, 'voice_transcript': _voice_transcript}
 
 
 if __name__ == '__main__':

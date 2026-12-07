@@ -17,6 +17,7 @@ from ..conversation.messages import MessageRepository
 from ..conversation.search import SessionSearch
 from ..conversation.sessions import SessionRepository
 from ..conversation.usage import UsageAnalytics, UsageRepository
+from ..conversation.voice_transcripts import VoiceTranscriptRepository
 from ..gateway.hosted_rooms import (
     HostedRoomAttachmentRepository,
     HostedRoomDriverRepository,
@@ -50,6 +51,7 @@ class PersistenceStore(Protocol):
     health: StorageHealth
     sessions: SessionRepository
     messages: MessageRepository
+    voice_transcripts: VoiceTranscriptRepository
     lineage: LineageRepository
     search: SessionSearch
     usage: UsageRepository

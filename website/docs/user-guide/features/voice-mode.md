@@ -239,6 +239,15 @@ Requirements: an OpenAI API key (`OPENAI_API_KEY`, `VOICE_TOOLS_OPENAI_KEY`, or 
 
 How it works: pressing the voice button opens a WebRTC session from the desktop to GPT-Live; the desktop only ever receives a session id and an SDP answer — the key stays on the machine, which performs the session creation (`POST /api/audio/voice-live/session`). Each `session.delegation.created` becomes a normal turn on the open chat (the bubble shows what you said; the recent spoken exchange rides the model input as a per-turn note, never the system prompt, so the reply is speakable prose). Tool activity is fed to the voice as quiet context ("Hermes is working: terminal") so it can tell you what is happening if you ask; the final answer is streamed back sentence by sentence. Saying the stop phrase ends the conversation. If `gpt-live` is selected but no key resolves, the button falls back to the chained mode with a notice.
 
+**The whole call is kept.** Only delegations become chat turns, but the voice answers much of a call itself (small talk, follow-ups, repeating a result). The desktop records every finished utterance, both speakers, beside the session (`voice.transcript.record`): a separate record, never part of the transcript, the model context or the prompt cache, so nothing in the chat changes and caching is unaffected. `session_search` finds it (results carry `voice_matches`, each marked `answered_by: voice` or `hermes`), and it is deleted with its session. Secrets are redacted from it as from logs while `security.redact_secrets` is on. To keep only the delegated turns:
+
+```yaml
+voice:
+  store_live_transcript: false   # default true
+```
+
+A third-party client on the `voice-live` surface records its calls the same way.
+
 Not supported in this mode: the Nous-managed audio proxy (direct key only), the CLI/TUI (`/voice` keeps the chained loop), and the `tts` tool (it keeps using `tts.provider`).
 
 ### Voice chat model

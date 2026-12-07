@@ -1,11 +1,18 @@
+import type { VoiceUtteranceWire } from '@hermes/shared'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type * as Nanostores from 'nanostores'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { TranscriptVerdict } from '@/lib/voice-live-transcript'
+
 import { useComposerVoice } from './use-composer-voice'
+import type * as LiveConversation from './use-voice-live-conversation'
 
 const mocks = vi.hoisted(() => ({
   clearDraft: vi.fn(),
+  gateway: null as null | { request: () => Promise<unknown> },
+  recordTranscript: null as null | ((callId: string, utterances: VoiceUtteranceWire[]) => Promise<TranscriptVerdict>),
+  requestForOwnedSession: vi.fn(async () => ({ stored: true, written: 1 }) as unknown),
   conversationSubmits: [] as Array<(text: string) => Promise<void>>,
   onSubmit: vi.fn(async () => true),
   resetBrowseState: vi.fn(),
@@ -71,7 +78,11 @@ vi.mock('@/store/composer-input-history', () => ({
 }))
 
 vi.mock('@/store/gateway', () => ({
-  $gateway: { get: () => null }
+  $gateway: { get: () => mocks.gateway }
+}))
+
+vi.mock('@/store/session-states', () => ({
+  requestForOwnedSession: mocks.requestForOwnedSession
 }))
 
 vi.mock('@/store/notifications', () => ({
@@ -118,6 +129,19 @@ vi.mock('./use-voice-conversation', () => ({
     }
   }
 }))
+
+vi.mock('./use-voice-live-conversation', async importActual => {
+  const actual = await importActual<typeof LiveConversation>()
+
+  return {
+    ...actual,
+    useVoiceLiveConversation: (options: Parameters<typeof actual.useVoiceLiveConversation>[0]) => {
+      mocks.recordTranscript = options.recordTranscript ?? null
+
+      return actual.useVoiceLiveConversation(options)
+    }
+  }
+})
 
 vi.mock('./use-voice-recorder', () => ({
   useVoiceRecorder: () => ({
@@ -171,5 +195,85 @@ describe('useComposerVoice voice submission', () => {
 
     expect(mocks.onSubmit).toHaveBeenCalledTimes(1)
     expect(mocks.clearDraft).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useComposerVoice live call record', () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    mocks.gateway = null
+  })
+
+  const utterances: VoiceUtteranceWire[] = [{ id: 'u1', seq: 1, speaker: 'user', text: 'hello' }]
+
+  function mount(sessionId: null | string) {
+    return renderHook(
+      ({ sessionId }) =>
+        useComposerVoice({
+          busy: false,
+          clearDraft: mocks.clearDraft,
+          disabled: false,
+          focusInput: vi.fn(),
+          insertText: vi.fn(),
+          maxRecordingSeconds: 60,
+          onSubmit: mocks.onSubmit,
+          onTranscribeAudio: vi.fn(async () => ''),
+          sessionId,
+          target: 'tile:test'
+        }),
+      { initialProps: { sessionId } }
+    )
+  }
+
+  it('waits while the chat has no session yet', async () => {
+    mocks.gateway = { request: vi.fn() }
+    mount(null)
+
+    await expect(mocks.recordTranscript?.('sess_live_1', utterances)).resolves.toBe('deferred')
+    expect(mocks.requestForOwnedSession).not.toHaveBeenCalled()
+  })
+
+  it("routes the call's utterances to the session's owner and keeps a call in the chat it started in", async () => {
+    mocks.gateway = { request: vi.fn() }
+    const hook = mount('runtime-1')
+
+    await expect(mocks.recordTranscript?.('sess_live_1', utterances)).resolves.toBe('stored')
+    expect(mocks.requestForOwnedSession).toHaveBeenLastCalledWith(
+      'runtime-1',
+      expect.any(Function),
+      'voice.transcript.record',
+      {
+        call_id: 'sess_live_1',
+        session_id: 'runtime-1',
+        surface: 'voice-live',
+        utterances
+      }
+    )
+
+    hook.rerender({ sessionId: 'runtime-2' })
+    await mocks.recordTranscript?.('sess_live_1', utterances)
+    expect(mocks.requestForOwnedSession).toHaveBeenLastCalledWith(
+      'runtime-1',
+      expect.any(Function),
+      'voice.transcript.record',
+      expect.objectContaining({ session_id: 'runtime-1' })
+    )
+
+    await mocks.recordTranscript?.('sess_live_2', utterances)
+    expect(mocks.requestForOwnedSession).toHaveBeenLastCalledWith(
+      'runtime-2',
+      expect.any(Function),
+      'voice.transcript.record',
+      expect.objectContaining({ session_id: 'runtime-2' })
+    )
+  })
+
+  it('stops when the profile keeps no voice record', async () => {
+    mocks.gateway = { request: vi.fn() }
+    mocks.requestForOwnedSession.mockResolvedValueOnce({ stored: false, written: 0 })
+    mount('runtime-1')
+
+    await expect(mocks.recordTranscript?.('sess_live_1', utterances)).resolves.toBe('off')
   })
 })

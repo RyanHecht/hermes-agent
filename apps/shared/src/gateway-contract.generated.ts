@@ -5216,6 +5216,32 @@ export interface SessionAutomationResult {
   value?: unknown | null
   error?: Record<string, string> | null
 }
+/** ``call_id`` is the client's id for the call (GPT-Live: its session id); ``surface`` the live surface it ran on. */
+export interface VoiceTranscriptRecordParams {
+  session_id: string
+  profile?: string | null
+  call_id: string
+  surface: ClientSurface
+  utterances: VoiceUtteranceWire[]
+}
+/** Where the user typed this turn; anything else is treated as the plain app window. */
+export type ClientSurface = 'hud' | 'voice-live'
+/** One finished utterance of a live call. ``id`` is the client's, unique in the call (a re-send updates the row); ``delegation_id`` names the Hermes turn a user utterance became, or the one an assistant utterance relayed. */
+export interface VoiceUtteranceWire {
+  id: string
+  seq: number
+  speaker: VoiceSpeakerWire
+  text: string
+  delegation_id?: string | null
+  start_ms?: number | null
+  end_ms?: number | null
+}
+export type VoiceSpeakerWire = 'user' | 'assistant'
+/** ``stored`` false: the profile keeps no voice record (``voice.store_live_transcript: false``); nothing was written and the client may stop sending for this call. */
+export interface VoiceTranscriptRecordResult {
+  stored: boolean
+  written: number
+}
 export interface SessionDetachParams {
   session_id: string
   subscription_id: string
@@ -7630,6 +7656,8 @@ export interface CanonicalRpcMethods {
   'session.worktrees': { params: CanonicalSessionParams; result: SessionWorktreesResult }
   /** Ink ``!cmd`` / ``{!cmd}`` on the shared owner: one safe command for a local session, in its frozen launch cwd (``gateway/session_shell.py``). */
   'shell.exec': { params: CanonicalShellExecParams; result: ShellExecResult }
+  /** Record finished utterances of a live voice call beside the session: never the transcript, the model context or the prompt cache; searchable by session_search. Owner-only (gateway/session_voice_transcript.py). */
+  'voice.transcript.record': { params: VoiceTranscriptRecordParams; result: VoiceTranscriptRecordResult }
   /** Adopt a registered execution after verifying the live producer claim. */
   'worker.adopt': { params: WorkerScopeParams; result: WorkerExecution }
   /** Sequence-fenced typed persistence write from an adopted worker. */
@@ -7695,6 +7723,7 @@ export const CANONICAL_RPC_METHODS = [
   'session.transcript',
   'session.worktrees',
   'shell.exec',
+  'voice.transcript.record',
   'worker.adopt',
   'worker.persist',
   'worker.register'

@@ -14,6 +14,10 @@ VOICE_DEFAULTS = {
         "instructions": "",
         # optional "api_key" / "base_url" keys override the OpenAI audio credentials for this mode only
     },
+    # Keep every utterance of a live voice call (GPT-Live, or a client on the voice-live surface),
+    # both speakers, beside the session it ran in: searchable by session_search, never part of the
+    # transcript, the model context or the prompt cache. Off: only delegated turns are stored.
+    "store_live_transcript": True,
     "record_key": "ctrl+b",
     "submit_mode": "direct",  # TUI: direct submits immediately; draft = editable transcript
     "max_recording_seconds": 120,

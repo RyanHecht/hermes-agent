@@ -13024,6 +13024,15 @@
         "title": "ClientHelloParams",
         "type": "object"
       },
+      "ClientSurface": {
+        "description": "Where the user typed this turn; anything else is treated as the plain app window.",
+        "enum": [
+          "hud",
+          "voice-live"
+        ],
+        "title": "ClientSurface",
+        "type": "string"
+      },
       "ClipboardPasteParams": {
         "additionalProperties": false,
         "properties": {
@@ -51871,6 +51880,14 @@
         "title": "VoiceRecordStatus",
         "type": "string"
       },
+      "VoiceSpeakerWire": {
+        "enum": [
+          "user",
+          "assistant"
+        ],
+        "title": "VoiceSpeakerWire",
+        "type": "string"
+      },
       "VoiceStatusPayload": {
         "additionalProperties": false,
         "description": "``methods_voice._vr_on_status``; states come from the recorder (idle / listening / transcribing \u2026).",
@@ -52060,6 +52077,73 @@
         "title": "VoiceTranscriptPayload",
         "type": "object"
       },
+      "VoiceTranscriptRecordParams": {
+        "additionalProperties": false,
+        "description": "``call_id`` is the client's id for the call (GPT-Live: its session id); ``surface`` the live\nsurface it ran on.",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "call_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/ClientSurface"
+          },
+          "utterances": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceUtteranceWire"
+            },
+            "maxItems": 200,
+            "title": "Utterances",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_id",
+          "call_id",
+          "surface",
+          "utterances"
+        ],
+        "title": "VoiceTranscriptRecordParams",
+        "type": "object"
+      },
+      "VoiceTranscriptRecordResult": {
+        "additionalProperties": false,
+        "description": "``stored`` false: the profile keeps no voice record (``voice.store_live_transcript: false``);\nnothing was written and the client may stop sending for this call.",
+        "properties": {
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "written"
+        ],
+        "title": "VoiceTranscriptRecordResult",
+        "type": "object"
+      },
       "VoiceTtsParams": {
         "additionalProperties": false,
         "properties": {
@@ -52098,6 +52182,78 @@
           "status"
         ],
         "title": "VoiceTtsResult",
+        "type": "object"
+      },
+      "VoiceUtteranceWire": {
+        "additionalProperties": false,
+        "description": "One finished utterance of a live call. ``id`` is the client's, unique in the call (a re-send\nupdates the row); ``delegation_id`` names the Hermes turn a user utterance became, or the one an\nassistant utterance relayed.",
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "speaker": {
+            "$ref": "#/components/schemas/VoiceSpeakerWire"
+          },
+          "text": {
+            "maxLength": 8000,
+            "title": "Text",
+            "type": "string"
+          },
+          "delegation_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delegation Id"
+          },
+          "start_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start Ms"
+          },
+          "end_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End Ms"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "speaker",
+          "text"
+        ],
+        "title": "VoiceUtteranceWire",
         "type": "object"
       },
       "WaitBarrierTarget": {
@@ -54095,6 +54251,24 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ShellExecResult"
+        }
+      }
+    },
+    {
+      "name": "voice.transcript.record",
+      "summary": "Record finished utterances of a live voice call beside the session: never the transcript, the model context or the prompt cache; searchable by session_search. Owner-only (gateway/session_voice_transcript.py).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/VoiceTranscriptRecordParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/VoiceTranscriptRecordResult"
         }
       }
     },

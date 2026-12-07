@@ -30,6 +30,7 @@ from persistence.conversation.search import SearchHit, SearchSort
 from persistence.conversation.sessions import BOUNDARY_END_REASONS, RecentBrowseQuery, SessionRecord
 from persistence.sqlite._state.common import _PREVIEW_MAX_CHARS
 from tools.connectors.data_use import record_data_use
+from tools.session_search_voice import voice_matches
 
 # Hidden from browsing/searching — integrations (HERMES_SESSION_SOURCE=tool), delegate
 # subagent runs, kanban workers are not the user's history.
@@ -462,6 +463,12 @@ def _title_match_result(persistence, query: str, current_lineage_root: Optional[
         "_lineage_root": lineage_root}
 
 
+def _voice_extra(persistence, query: str, limit: int, **scope) -> dict[str, Any]:
+    """``{"voice_matches": [...]}`` when spoken voice-call utterances match (``tools/session_search_voice.py``), else ``{}``."""
+    matches = voice_matches(persistence, query, limit=limit, format_timestamp=_format_timestamp, **scope)
+    return {"voice_matches": matches} if matches else {}
+
+
 def _discover_payload(persistence, query: str, detail: str, results: list, **extra) -> str:
     """Discovery response; notes FTS backfill progress so the agent can explain thin
     results instead of treating them as ground truth."""
@@ -588,6 +595,8 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         exclude_sources=list(_HIDDEN_SESSION_SOURCES)), "FTS5 search failed: %s", "Search failed")
     if err:
         return err
+    # Spoken voice-call utterances live beside the transcript, not in it: matched on their own.
+    voice = _voice_extra(persistence, query, limit, after_ts=after_ts, before_ts=before_ts)
     # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
     # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
     # order within each class.
@@ -595,10 +604,11 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
     # See #19434.
     if not raw_results and not title_result:
         return _discover_payload(persistence, query, detail, [], message=(
-            "No matching sessions found. FTS5 ANDs all terms by default — "
+            "No matching messages; the query matched only spoken voice-call utterances (voice_matches)."
+            if voice else "No matching sessions found. FTS5 ANDs all terms by default — "
             "broaden with OR (`alpha OR beta`), exact-match with quoted "
             "phrases, exclude with NOT, or prefix-match with `deploy*`."),
-            **({"relaxed_from": relaxed_from} if relaxed_from is not None else {}))
+            **voice, **({"relaxed_from": relaxed_from} if relaxed_from is not None else {}))
     seen_sessions: dict[str, Optional[SearchHit]] = {}
     results = [title_result] if title_result else []
     if title_result and (title_lineage := title_result.pop("_lineage_root", None)):
@@ -656,7 +666,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
     # question found nothing. Retry once with an explicit OR query: the retry's query contains
     # OR, so the store's any_term_query returns None for it and it cannot recurse again. A hidden-lineage
     # disclosure is kept as the answer instead: those rows ARE the match.
-    if not seen_sessions and not title_result and not hidden_rows and relaxed_from is None and (
+    if not seen_sessions and not title_result and not hidden_rows and not voice and relaxed_from is None and (
             any_term := _quiet(lambda: persistence.search.any_term_query(query), None, "any-term rewrite failed")):
         return _discover(persistence, any_term, role_filter, limit, sort, detail, current_session_id,
                          link_profile, after_ts, before_ts, exclude_session_ids, relaxed_from=query)
@@ -669,7 +679,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             results.append(entry)
     for entry in results:
         entry["link"] = _session_link(entry["session_id"], link_profile)
-    return _discover_payload(persistence, query, detail, results, sessions_searched=len(seen_sessions),
+    return _discover_payload(persistence, query, detail, results, sessions_searched=len(seen_sessions), **voice,
         **({"relaxed_from": relaxed_from, "message": (
             "No other session matched every term; showing sessions that match any term.")}
            if relaxed_from is not None else {}),
@@ -739,8 +749,11 @@ def _search_session(persistence, session_id: str, query: str, role_filter: Optio
         persistence, scope[0], r, "full" if detail == "full" or i == 0 else "compact")) is not None]
     for entry in results:
         entry["link"] = _session_link(entry["session_id"], profile)
-    extra: dict[str, Any] = {"session_id": session_id}
-    if not results:
+    extra: dict[str, Any] = {"session_id": session_id, **_voice_extra(
+        persistence, query, limit, session_ids=scope, after_ts=after_ts, before_ts=before_ts)}
+    if not results and "voice_matches" in extra:
+        extra["message"] = "No matching messages; the query matched spoken voice-call utterances (voice_matches)."
+    elif not results:
         extra["message"] = ("Matches exist only in your active context; nothing earlier in this session matched."
                             if live_skipped else "No matching messages in this session. FTS5 ANDs all terms by "
                             "default — broaden with OR (`alpha OR beta`) or prefix-match with `deploy*`.")

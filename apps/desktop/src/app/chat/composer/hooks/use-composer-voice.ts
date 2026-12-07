@@ -1,3 +1,4 @@
+import type { VoiceTranscriptRecordResult, VoiceUtteranceWire } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
 import { computed } from 'nanostores'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -14,12 +15,14 @@ import {
 import { CONVERSATION_LEASE, READ_ALOUD_LEASE, syncTtsLease } from '@/lib/tts-lease'
 import { toLiveHistory } from '@/lib/voice-live'
 import { countUserRows, liveTurnReply } from '@/lib/voice-live-reply'
+import type { TranscriptVerdict } from '@/lib/voice-live-transcript'
 import { clearWakeIndicator, syncWakeIndicatorWithVoice } from '@/lib/wake-indicator'
 import { $voiceConversationStartRequest, takeVoiceConversationStart } from '@/store/composer'
 import { resetBrowseState } from '@/store/composer-input-history'
 import { recordFeatureUse } from '@/store/desktop-metrics'
 import { $gateway } from '@/store/gateway'
 import { notify, notifyError } from '@/store/notifications'
+import { requestForOwnedSession } from '@/store/session-states'
 import { $voiceLiveStatus, refreshVoiceLiveStatus, selectedVoiceChatMode } from '@/store/voice-live'
 import { $autoSpeakReplies, $voiceStopPhrase, setAutoSpeakReplies } from '@/store/voice-prefs'
 import { retainVoiceStreamPaint } from '@/store/voice-stream-paint'
@@ -200,6 +203,33 @@ export function useComposerVoice({
     await onSubmit(text, { screen: document.visibilityState === 'visible', surface: 'voice-live', voiceContext })
   }
 
+  // The session a call's record went to first: the call stays in that chat's record even when the
+  // composer moves on, so a re-sent utterance updates its row instead of landing in another chat.
+  const transcriptSessionRef = useRef<null | { callId: string; sessionId: string }>(null)
+
+  /** GPT-Live: finished utterances of the call, kept beside this chat's session. A new chat has no
+   *  session until its first delegation creates one; until then the call's words wait. */
+  const recordLiveTranscript = async (callId: string, utterances: VoiceUtteranceWire[]): Promise<TranscriptVerdict> => {
+    const pinned = transcriptSessionRef.current
+    const target = pinned?.callId === callId ? pinned.sessionId : sessionId
+    const gateway = $gateway.get()
+
+    if (!target || !gateway) {
+      return 'deferred'
+    }
+
+    const result = await requestForOwnedSession<VoiceTranscriptRecordResult>(
+      target,
+      gateway.request.bind(gateway),
+      'voice.transcript.record',
+      { call_id: callId, session_id: target, surface: 'voice-live', utterances }
+    )
+
+    transcriptSessionRef.current = { callId, sessionId: target }
+
+    return result?.stored === false ? 'off' : 'stored'
+  }
+
   /** Recent text turns of this chat, as GPT-Live startup history. */
   const seedLiveHistory = () =>
     toLiveHistory(
@@ -257,6 +287,7 @@ export function useComposerVoice({
     onInterrupt,
     onStopWord: () => setVoiceConversationActive(false),
     onSubmit: submitLiveDelegation,
+    recordTranscript: recordLiveTranscript,
     seedHistory: seedLiveHistory,
     turnReply: userRowsBefore => liveTurnReply($messages.get(), userRowsBefore),
     userRowCount: () => countUserRows($messages.get())

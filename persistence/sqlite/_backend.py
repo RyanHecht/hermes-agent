@@ -54,6 +54,7 @@ __all__ = [
 CAPABILITY_ATTRIBUTES: tuple[str, ...] = (
     "sessions",
     "messages",
+    "voice_transcripts",
     "lineage",
     "search",
     "usage",

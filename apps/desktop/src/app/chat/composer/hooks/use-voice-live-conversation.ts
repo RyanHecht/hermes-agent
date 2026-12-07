@@ -1,3 +1,4 @@
+import type { VoiceUtteranceWire } from '@hermes/shared'
 import { atom, type WritableAtom } from 'nanostores'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
@@ -10,6 +11,7 @@ import {
   VoiceLiveSession
 } from '@/lib/voice-live'
 import { type LiveTurnReply, nextTurnStep, spokenPart } from '@/lib/voice-live-reply'
+import { LiveTranscriptSync, type TranscriptVerdict } from '@/lib/voice-live-transcript'
 import { isVoiceStopCommand } from '@/lib/voice-stop-word'
 import { notify, notifyError } from '@/store/notifications'
 
@@ -66,6 +68,15 @@ interface VoiceLiveConversationOptions {
   /** Names of tools currently running in the turn (quiet progress for the voice). */
   activeToolLabel?: () => null | string
   beforeMicOpen?: () => Promise<void> | void
+  /** Keep finished utterances of the call beside the session (`voice.transcript.record`): the
+   *  turns the voice answered itself are in no chat row. Absent: nothing is recorded. */
+  recordTranscript?: (callId: string, utterances: VoiceUtteranceWire[]) => Promise<TranscriptVerdict>
+}
+
+/** The call whose transcript is being recorded. */
+interface CallTranscript {
+  session: VoiceLiveSession
+  sync: LiveTranscriptSync
 }
 
 /** What the voice says of a reply: the part before the screen marker, cleaned for speech. */
@@ -143,7 +154,8 @@ export function useVoiceLiveConversation({
   consumePendingResponse,
   seedHistory,
   activeToolLabel,
-  beforeMicOpen
+  beforeMicOpen,
+  recordTranscript
 }: VoiceLiveConversationOptions) {
   const { t } = useI18n()
   const voiceCopy = t.notifications.voice
@@ -184,6 +196,7 @@ export function useVoiceLiveConversation({
   const delegationRef = useRef<null | string>(null)
   const lastToolLabelRef = useRef<null | string>(null)
   const wasEnabledRef = useRef(enabled)
+  const transcriptRef = useRef<CallTranscript | null>(null)
 
   const latest = useRef({
     activeToolLabel,
@@ -195,7 +208,8 @@ export function useVoiceLiveConversation({
     userRowCount,
     turnReply,
     consumePendingResponse,
-    seedHistory
+    seedHistory,
+    recordTranscript
   })
 
   latest.current = {
@@ -208,7 +222,8 @@ export function useVoiceLiveConversation({
     userRowCount,
     turnReply,
     consumePendingResponse,
-    seedHistory
+    seedHistory,
+    recordTranscript
   }
 
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- legitimate non-atom ref write (see eslint rule comment)
@@ -242,6 +257,16 @@ export function useVoiceLiveConversation({
     }
   }, [])
 
+  /** The call ended: what it still holds goes out, including words still being spoken. */
+  const finishTranscript = useCallback((session: null | VoiceLiveSession) => {
+    const call = transcriptRef.current
+
+    if (call && call.session === session) {
+      transcriptRef.current = null
+      void call.sync.finish()
+    }
+  }, [])
+
   const end = useCallback(async () => {
     startEpochRef.current += 1
     startingRef.current = false
@@ -259,10 +284,11 @@ export function useVoiceLiveConversation({
     setDelegation(null)
     speakingRef.current = false
     session?.close()
+    finishTranscript(session)
     setMuted(false)
     levelStore.set(0)
     setStatus('idle')
-  }, [levelStore, setDelegation])
+  }, [finishTranscript, levelStore, setDelegation])
 
   /** The user hears that Hermes's answer did not reach the voice: a toast always, and the voice
    *  says so while the session can still speak. */
@@ -292,6 +318,10 @@ export function useVoiceLiveConversation({
       }
 
       latest.current.consumePendingResponse()
+
+      if (transcriptRef.current?.session === session) {
+        transcriptRef.current.sync.relaying(turn.id)
+      }
 
       let result: CommentaryDelivery
 
@@ -391,6 +421,10 @@ export function useVoiceLiveConversation({
         // never delegates it, so the spoken stop phrase is judged on the user
         // transcript once the utterance settles.
         onTranscript: fragment => {
+          if (transcriptRef.current?.session === session) {
+            transcriptRef.current.sync.heard(fragment)
+          }
+
           if (fragment.speaker !== 'user') {
             return
           }
@@ -418,6 +452,7 @@ export function useVoiceLiveConversation({
           }
 
           sessionRef.current = null
+          finishTranscript(session)
           setDelegation(null)
           setStatus('idle')
 
@@ -440,6 +475,10 @@ export function useVoiceLiveConversation({
           }
 
           const { context: voiceContext, prompt } = delegationPrompt(context)
+
+          if (transcriptRef.current?.session === session) {
+            transcriptRef.current.sync.delegated(delegationId)
+          }
 
           // A spoken stop command ends the conversation instead of becoming a turn.
           if (prompt && isVoiceStopCommand(prompt)) {
@@ -476,6 +515,15 @@ export function useVoiceLiveConversation({
     )
 
     sessionRef.current = session
+    transcriptRef.current = latest.current.recordTranscript
+      ? {
+          session,
+          sync: new LiveTranscriptSync(
+            () => session.sessionId,
+            (callId, utterances) => latest.current.recordTranscript?.(callId, utterances) ?? Promise.resolve('off')
+          )
+        }
+      : null
     startingRef.current = false
     setMuted(false)
     setStatus('thinking')
@@ -496,6 +544,7 @@ export function useVoiceLiveConversation({
       }
 
       session.close()
+      finishTranscript(session)
 
       if (startEpochRef.current !== epoch) {
         return
@@ -508,7 +557,7 @@ export function useVoiceLiveConversation({
       setStatus('idle')
       latest.current.onFatalError?.()
     }
-  }, [end, levelStore, refreshStatus, setDelegation, submitDelegation, voiceCopy])
+  }, [end, finishTranscript, levelStore, refreshStatus, setDelegation, submitDelegation, voiceCopy])
 
   /** Quiet progress for the voice while Hermes runs a tool. */
   const reportProgress = useCallback((session: VoiceLiveSession, delegationId: string) => {
@@ -610,6 +659,26 @@ export function useVoiceLiveConversation({
 
     wasEnabledRef.current = enabled
   }, [enabled, end, start])
+
+  // A hidden tab may never come back (closed, discarded, the phone locked): what the call said so
+  // far goes out now, including words still being spoken; they are sent again, whole, once finished.
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState === 'hidden') {
+        void transcriptRef.current?.sync.flush(true)
+      }
+    }
+
+    const leave = () => void transcriptRef.current?.sync.flush(true)
+
+    document.addEventListener('visibilitychange', flush)
+    window.addEventListener('pagehide', leave)
+
+    return () => {
+      document.removeEventListener('visibilitychange', flush)
+      window.removeEventListener('pagehide', leave)
+    }
+  }, [])
 
   useEffect(() => () => void end(), [end])
 

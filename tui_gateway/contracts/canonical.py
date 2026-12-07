@@ -19,7 +19,8 @@ from .events import SkinPayload
 from .groups_bot_relay import (
     GroupsPeerInviteResult, GroupsPeerRegisterResult, GroupsPeerRevokeResult, RoomParams, RoomTaskReceipt,
 )
-from .prompt_voice import ClarifyLockParams, ClarifyLockResult
+from .base import WireEnum
+from .prompt_voice import ClarifyLockParams, ClarifyLockResult, ClientSurface
 from .registry import canonical_method, canonical_namespace, method
 
 # ── admissions ────────────────────────────────────────────────────────────────────────────────
@@ -382,6 +383,53 @@ class SessionAutomationResult(Result):
 canonical_method("session.automation", params=SessionAutomationParams, result=SessionAutomationResult,
                  doc="The classic CLI's /goal, /subgoal, /loop, /heartbeat manager calls (state writes, the "
                      "goal judge, quality gates), run by the owner on the session's row.")
+
+
+# ── voice.transcript.record ───────────────────────────────────────────────────────────────────
+
+
+class VoiceSpeakerWire(WireEnum):
+    user = "user"
+    assistant = "assistant"
+
+
+class VoiceUtteranceWire(Params):
+    """One finished utterance of a live call. ``id`` is the client's, unique in the call (a re-send
+    updates the row); ``delegation_id`` names the Hermes turn a user utterance became, or the one an
+    assistant utterance relayed."""
+
+    id: str = Field(min_length=1, max_length=128)
+    seq: int = Field(ge=0)
+    speaker: VoiceSpeakerWire
+    text: str = Field(max_length=8000)
+    delegation_id: str | None = Field(default=None, max_length=256)
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
+
+
+class VoiceTranscriptRecordParams(Params):
+    """``call_id`` is the client's id for the call (GPT-Live: its session id); ``surface`` the live
+    surface it ran on."""
+
+    session_id: str
+    profile: str | None = None
+    call_id: str = Field(min_length=1, max_length=256)
+    surface: ClientSurface
+    utterances: list[VoiceUtteranceWire] = Field(max_length=200)
+
+
+class VoiceTranscriptRecordResult(Result):
+    """``stored`` false: the profile keeps no voice record (``voice.store_live_transcript: false``);
+    nothing was written and the client may stop sending for this call."""
+
+    stored: bool
+    written: int
+
+
+canonical_method("voice.transcript.record", params=VoiceTranscriptRecordParams, result=VoiceTranscriptRecordResult,
+                 doc="Record finished utterances of a live voice call beside the session: never the transcript, the "
+                     "model context or the prompt cache; searchable by session_search. Owner-only "
+                     "(gateway/session_voice_transcript.py).")
 
 
 class SessionDetachParams(Params):
