@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import type { ChatMessage } from '@/lib/chat-messages'
 
-import { countUserRows, IDLE_SETTLE_MS, liveTurnReply, nextTurnStep, SUBMIT_SETTLE_GRACE_MS } from './voice-live-reply'
+import {
+  countUserRows,
+  IDLE_SETTLE_MS,
+  liveTurnReply,
+  nextTurnStep,
+  ON_SCREEN_ONLY,
+  spokenPart,
+  SUBMIT_SETTLE_GRACE_MS
+} from './voice-live-reply'
 
 // The voice must get its delegation's settled answer: not an empty bubble
 // between tool calls, not narration written before a tool, and not the last
@@ -122,5 +130,23 @@ describe('nextTurnStep', () => {
     expect(nextTurnStep(late, null, 50, speakable)).toEqual({ kind: 'wait' })
     expect(nextTurnStep(late, { ...reply, settled: true }, 60, speakable)).toEqual({ kind: 'deliver', text: 'Done.' })
     expect(nextTurnStep(late, null, 101, speakable)).toEqual({ kind: 'expire' })
+  })
+})
+
+// A delegation sent with the chat in view lets the reply put what is better seen than heard after the
+// screen marker: the chat shows it, the voice never says it.
+describe('spokenPart', () => {
+  it('speaks only what comes before the screen marker', () => {
+    const reply = 'Three trains go tomorrow morning; the times are on your screen.\n\n[//]: # (screen)\n\n| 07:10 | 08:40 |'
+
+    expect(spokenPart(reply)).toBe('Three trains go tomorrow morning; the times are on your screen.')
+  })
+
+  it('speaks the whole reply when there is no marker', () => {
+    expect(spokenPart('It is 18 degrees.')).toBe('It is 18 degrees.')
+  })
+
+  it('says the answer is on screen when nothing comes before the marker', () => {
+    expect(spokenPart('[//]: # (screen)\nhttps://example.com/timetable')).toBe(ON_SCREEN_ONLY)
   })
 })

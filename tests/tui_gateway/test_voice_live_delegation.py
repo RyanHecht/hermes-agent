@@ -120,3 +120,19 @@ class TestVoiceLiveTurnNote:
 
         assert busy_session["client_surface"] == ""
         assert server._hud_surface_note(busy_session) == ""
+
+    def test_screen_said_on_submit_reaches_the_note_and_a_later_submit_rewrites_it(self, busy_session):
+        """The legacy sidecar keeps the spoken turn's screen per submit, like the surface itself."""
+        from gateway.session_surface import SCREEN_HIDDEN_NOTE, SCREEN_SHOWN_NOTE
+
+        server._methods["prompt.submit"](
+            "r1", {"session_id": "sid", "text": "x", "queued": True, "surface": "voice-live", "screen": True})
+        assert server._hud_surface_note(busy_session).endswith(SCREEN_SHOWN_NOTE)
+
+        server._methods["prompt.submit"](
+            "r2", {"session_id": "sid", "text": "y", "queued": True, "surface": "voice-live", "screen": False})
+        assert server._hud_surface_note(busy_session).endswith(SCREEN_HIDDEN_NOTE)
+
+        server._methods["prompt.submit"]("r3", {"session_id": "sid", "text": "z", "queued": True, "surface": "voice-live"})
+        assert busy_session["screen"] is None
+        assert server._hud_surface_note(busy_session) == voice_live.VOICE_LIVE_TURN_NOTE

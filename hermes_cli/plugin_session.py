@@ -56,6 +56,22 @@ def turn_client() -> dict | None:
     return surface_turn_client()
 
 
+def turn_surface() -> dict:
+    """Where the user is for the turn running in this context, as its client said on submit:
+    ``{"surface": ..., "voice": ..., "screen": ...}``. ``surface`` is ``"hud"`` or ``"voice-live"``
+    (``None`` for the plain app window), ``voice`` whether the turn was spoken, and ``screen``
+    ``True`` (the chat is in view and the client shows, not speaks, the reply's part after the screen
+    marker), ``False`` (the user only hears the reply) or ``None`` (the client did not say). Pair it with
+    ``turn_client()`` for which client that is. All empty (``None`` / ``False`` / ``None``) outside a
+    turn, in a delegated child, and for a messaging, cron or other automation turn. Answers only inside
+    the gateway process: under ``plugins.isolation: host`` use ``ctx.turn_surface()``. What the client
+    said, not an authentication: never grant anything on it."""
+    from gateway.session_surface import surface_turn_facts
+    if _in_delegated_child():
+        return {'surface': None, 'voice': False, 'screen': None}
+    return surface_turn_facts()
+
+
 def turn_origin() -> str | None:
     """The Hermes producer of the turn running in this context, the pair of ``turn_client()``, named
     only where Hermes knows it: ``"process_notification"`` for a turn a background process's

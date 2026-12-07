@@ -9,7 +9,7 @@ import {
   type LiveTranscriptFragment,
   VoiceLiveSession
 } from '@/lib/voice-live'
-import { type LiveTurnReply, nextTurnStep } from '@/lib/voice-live-reply'
+import { type LiveTurnReply, nextTurnStep, spokenPart } from '@/lib/voice-live-reply'
 import { isVoiceStopCommand } from '@/lib/voice-stop-word'
 import { notify, notifyError } from '@/store/notifications'
 
@@ -66,6 +66,11 @@ interface VoiceLiveConversationOptions {
   /** Names of tools currently running in the turn (quiet progress for the voice). */
   activeToolLabel?: () => null | string
   beforeMicOpen?: () => Promise<void> | void
+}
+
+/** What the voice says of a reply: the part before the screen marker, cleaned for speech. */
+function speakableLiveReply(text: string): string {
+  return sanitizeTextForSpeech(spokenPart(text))
 }
 
 /** Turn transcript fragments into the Hermes turn: `prompt` is what the user
@@ -548,7 +553,7 @@ export function useVoiceLiveConversation({
         reportProgress(session, turn.id)
       }
 
-      const step = nextTurnStep(turn, latest.current.turnReply(turn.userRowsBefore), now, sanitizeTextForSpeech)
+      const step = nextTurnStep(turn, latest.current.turnReply(turn.userRowsBefore), now, speakableLiveReply)
 
       if (step.kind === 'deliver') {
         void deliverReply(session, turn, step.text)
