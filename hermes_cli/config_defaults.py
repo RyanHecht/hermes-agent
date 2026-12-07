@@ -978,7 +978,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "unicode_cols": 0,  # Hard override for terminal column width; 0 = derive from scale.
         },
     },
-    "webapp": {"enabled": False, "host": "127.0.0.1", "port": 9120, "public_url": ""},  # gateway/webapp_listener.py
+    "webapp": {  # gateway/webapp_listener.py
+        "enabled": False, "host": "127.0.0.1", "port": 9120, "public_url": "",
+        # Origins (e.g. "https://notes.example.com") whose pages the browser-hosted URL preview
+        # runs as their own origin (iframe allow-same-origin: cookies, storage, service workers)
+        # instead of an opaque sandbox. Only for sites you control; the Webapp's own origin is never
+        # trusted. Empty = every URL sandboxed. Read by the renderer (preview-browser-frame.ts).
+        "preview_trusted_origins": [],
+    },
     "dashboard": {
         # Visual theme: "default" | "midnight" | "ember" | "mono" | "cyberpunk" | "rose"
         "theme": "default",

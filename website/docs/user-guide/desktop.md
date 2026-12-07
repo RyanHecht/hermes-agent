@@ -152,7 +152,11 @@ browser's download manager, and supported audio and video play inline using the 
 rules. **Save Image** for
 cross-origin URLs needs CORS, with a **25 MiB** limit and a **30-second** deadline. Website links open
 in a separate tab; explicit URL previews use a sandboxed iframe that cannot open popups, so use **Open
-in browser** for sites that refuse embedding. Native-only features stay in Electron: global shortcuts,
+in browser** for sites that refuse embedding. The iframe also has an opaque origin (no cookies or
+storage), so a web app that needs its own sign-in or storage can hang there. To preview sites you run
+yourself as their own origin (with popups and downloads), list their origins in
+`webapp.preview_trusted_origins`, e.g. `["https://notes.example.com"]`. The Webapp's own origin is
+never trusted. Native-only features stay in Electron: global shortcuts,
 always-on-top overlays, OS-window inspection, external-terminal launch and the updater.
 
 Chats written before the gateway owned sessions show their history but cannot be continued from the
