@@ -555,6 +555,10 @@ export interface HermesConfig {
     cwd?: string
     font_family?: string
   }
+  webapp?: {
+    /** Origins the browser-hosted URL preview runs as their own origin (allow-same-origin). */
+    preview_trusted_origins?: unknown
+  }
   stt?: {
     enabled?: boolean
   }
