@@ -1,12 +1,14 @@
-import type { VoiceUtteranceWire } from '@hermes/shared'
+import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError, type VoiceUtteranceWire } from '@hermes/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { LiveTranscriptFragment } from './voice-live'
 import {
   LiveCallTranscript,
   LiveTranscriptSync,
+  type TranscriptHealth,
   type TranscriptVerdict,
-  UTTERANCE_SETTLE_MS
+  UTTERANCE_SETTLE_MS,
+  WAITING_WARN_MS
 } from './voice-live-transcript'
 
 const said = (speaker: 'assistant' | 'user', text: string, startMs = 0, endMs = 0): LiveTranscriptFragment => ({
@@ -88,7 +90,7 @@ describe('LiveCallTranscript', () => {
 describe('LiveTranscriptSync', () => {
   afterEach(() => vi.useRealTimers())
 
-  function harness(verdicts: Array<Error | TranscriptVerdict>) {
+  function harness(verdicts: Array<Error | TranscriptVerdict>, onHealth?: (health: TranscriptHealth) => void) {
     let clock = 0
     const sends: Array<{ callId: string; texts: string[] }> = []
 
@@ -106,7 +108,8 @@ describe('LiveTranscriptSync', () => {
     const sync = new LiveTranscriptSync(
       () => 'sess_live_1',
       send,
-      () => clock
+      () => clock,
+      onHealth
     )
 
     return { advance: (ms: number) => (clock += ms), send, sends, sync }
@@ -149,23 +152,93 @@ describe('LiveTranscriptSync', () => {
     expect(second).toBe(10_400)
   })
 
-  it('stops for a profile that keeps no voice record, and after repeated failures', async () => {
-    const off = harness(['off'])
-    off.sync.heard(said('user', 'one'))
-    await off.sync.flush(true)
-    off.sync.heard(said('user', 'two'))
-    await off.sync.finish()
-
-    expect(off.send).toHaveBeenCalledTimes(1)
-
-    const failing = harness([new Error('-32601'), new Error('-32601'), new Error('-32601')])
+  it('a gateway that stops answering mid-call loses nothing: the words are retried until it is back', async () => {
+    vi.useFakeTimers()
+    const dropped = () => new Error('Hermes gateway connection closed')
+    const health: TranscriptHealth[] = []
+    const { sends, sync } = harness([dropped(), dropped(), dropped(), dropped(), 'stored'], h => health.push(h))
 
     for (const word of ['a', 'b', 'c', 'd']) {
-      failing.sync.heard(said('user', word))
-      await failing.sync.flush(true)
+      sync.heard(said('user', word))
+      await sync.flush(true)
     }
 
-    expect(failing.send).toHaveBeenCalledTimes(3)
+    // No more speech: the retry timer alone delivers what the reconnect held up.
+    await vi.advanceTimersByTimeAsync(120_000)
+
+    expect(sends.at(-1)?.texts).toEqual(['abcd'])
+    expect(sync.transcript.pending).toBe(false)
+    expect(health[0]).toMatchObject({ reason: 'Hermes gateway connection closed', state: 'retrying' })
+    expect(health.at(-1)).toEqual({ state: 'saving' })
+  })
+
+  it('a backend without the method stops the call at once, and says so', async () => {
+    const health: TranscriptHealth[] = []
+    const missing = new JsonRpcGatewayError('Method not found', { code: JSON_RPC_METHOD_NOT_FOUND })
+    const { send, sync } = harness([missing], h => health.push(h))
+    sync.heard(said('user', 'one'))
+    await sync.flush(true)
+    sync.heard(said('user', 'two'))
+    await sync.finish()
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(health).toEqual([{ reason: 'Method not found', state: 'stopped', unsaved: 1, why: 'unsupported' }])
+  })
+
+  it('stops after the backend refused three sends in a row, naming the refusal', async () => {
+    const health: TranscriptHealth[] = []
+    const refused = () => new JsonRpcGatewayError('refused', { code: 4001, data: { reason: 'not_found' } })
+    const { send, sync } = harness([refused(), refused(), refused()], h => health.push(h))
+
+    for (const word of ['a', 'b', 'c', 'd']) {
+      sync.heard(said('user', word))
+      await sync.flush(true)
+    }
+
+    expect(send).toHaveBeenCalledTimes(3)
+    expect(health.at(-1)).toEqual({ reason: 'not_found', state: 'stopped', unsaved: 1, why: 'refused' })
+  })
+
+  it('says so when the profile keeps no voice record', async () => {
+    const health: TranscriptHealth[] = []
+    const { send, sync } = harness(['off'], h => health.push(h))
+    sync.heard(said('user', 'one'))
+    await sync.flush(true)
+    sync.heard(said('user', 'two'))
+    await sync.finish()
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(health).toEqual([{ state: 'stopped', unsaved: 1, why: 'off' }])
+  })
+
+  it('says so when words wait too long for a session to attach to', async () => {
+    const health: TranscriptHealth[] = []
+    const { advance, sync } = harness(['deferred', 'deferred', 'stored'], h => health.push(h))
+    sync.heard(said('user', 'hello'))
+    await sync.flush(true)
+    expect(health).toEqual([])
+    advance(WAITING_WARN_MS)
+    await sync.flush(true)
+    expect(health).toEqual([{ state: 'waiting', unsaved: 1 }])
+    await sync.flush(true)
+    expect(health.at(-1)).toEqual({ state: 'saving' })
+  })
+
+  it('after the call, unsendable words are retried a bounded number of times, then reported lost', async () => {
+    vi.useFakeTimers()
+    const health: TranscriptHealth[] = []
+
+    const { send, sync } = harness(
+      Array.from({ length: 20 }, () => new Error('timeout')),
+      h => health.push(h)
+    )
+
+    sync.heard(said('user', 'remember this'))
+    await sync.finish()
+    await vi.advanceTimersByTimeAsync(30 * 60_000)
+
+    expect(send).toHaveBeenCalledTimes(7)
+    expect(health.at(-1)).toEqual({ reason: 'timeout', state: 'stopped', unsaved: 1, why: 'unreachable' })
   })
 
   it('sends one batch at a time, so a longer text never lands before the shorter one', async () => {

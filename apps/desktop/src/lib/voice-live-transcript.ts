@@ -1,4 +1,9 @@
-import type { VoiceUtteranceWire } from '@hermes/shared'
+import {
+  JSON_RPC_METHOD_NOT_FOUND,
+  jsonRpcErrorReason,
+  JsonRpcGatewayError,
+  type VoiceUtteranceWire
+} from '@hermes/shared'
 
 import type { LiveTranscriptFragment } from '@/lib/voice-live'
 
@@ -139,7 +144,12 @@ export class LiveCallTranscript {
 
   /** Something is waiting to go out (now or once it settles). */
   get pending(): boolean {
-    return this.utterances.some(utterance => utterance.dirty && utterance.wire.text.trim())
+    return this.unsent > 0
+  }
+
+  /** Utterances with words the backend has not kept yet. */
+  get unsent(): number {
+    return this.utterances.filter(utterance => utterance.dirty && utterance.wire.text.trim()).length
   }
 }
 
@@ -147,35 +157,93 @@ export class LiveCallTranscript {
  *  or nothing to attach it to yet (a new chat before its first delegation created the session). */
 export type TranscriptVerdict = 'deferred' | 'off' | 'stored'
 
+/**
+ * Whether the call's words are reaching the backend, for the call UI. A recorder that cannot keep
+ * the call must say so while the user can still act (keep the tab, end the call, write it down):
+ * a silent stop cost a whole 20-minute call (2026-12-08, NOTES-voice-transcript-flush.md).
+ *
+ * - `saving`: every send so far was kept (or nothing was due yet).
+ * - `waiting`: words have waited `WAITING_WARN_MS` for a session to attach to.
+ * - `retrying`: the last send failed; the words are kept and go out on the next attempt.
+ * - `stopped`: this call records nothing more. `unsupported`: the backend has no
+ *   `voice.transcript.record`; `refused`: it refused `MAX_REFUSALS` sends in a row; `off`: the
+ *   profile keeps no voice record; `unreachable` / `no_session`: the call ended and the words still
+ *   could not be sent after `MAX_RETRIES_AFTER_END` more tries.
+ */
+export type TranscriptHealth =
+  | { state: 'retrying'; reason: string; unsaved: number }
+  | { state: 'saving' }
+  | {
+      state: 'stopped'
+      reason?: string
+      unsaved: number
+      why: 'no_session' | 'off' | 'refused' | 'unreachable' | 'unsupported'
+    }
+  | { state: 'waiting'; unsaved: number }
+
 /** `crypto.randomUUID` exists only in secure contexts; `getRandomValues` in every one. */
 function localCallId(): string {
   return `call_${Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** Consecutive failed sends after which a call stops trying (an older backend without the method). */
-const MAX_SEND_FAILURES = 3
+/** Refusals in a row (the backend answered with an error) after which a call stops trying. A send
+ *  that got no answer (socket down, reconnecting, timeout) is not a refusal: it is retried. */
+const MAX_REFUSALS = 3
+/** After the call ended, tries left for words that are still unsent before the recorder gives up. */
+const MAX_RETRIES_AFTER_END = 6
+/** Delay before each retry of a failed or deferred send (the last one repeats). */
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000]
+/** How long words may wait for a session before the call UI says they are not being saved. */
+export const WAITING_WARN_MS = 10_000
 /** After the last delta, a little more than the settle time, so the utterance has finished. */
 const FLUSH_DELAY_MS = UTTERANCE_SETTLE_MS + 250
+
+type SendOutcome = 'deferred' | 'failed' | 'off' | 'stored'
+
+function errorText(error: unknown): string {
+  const reason = jsonRpcErrorReason(error)
+
+  if (typeof reason === 'string' && reason) {
+    return reason
+  }
+
+  return error instanceof Error && error.message ? error.message : String(error)
+}
 
 /**
  * One call's transcript and its delivery. Sends run one at a time in order, so
  * an older text of an utterance never lands after a newer one. A deferred or
- * failed batch stays pending and goes with the next flush.
+ * failed batch stays pending and is retried on a timer (also after the call
+ * ended), so a gateway reconnect mid-call loses nothing. Every change in
+ * whether the words are being kept is reported through `onHealth`.
  */
 export class LiveTranscriptSync {
   readonly transcript = new LiveCallTranscript()
   private chain: Promise<void> = Promise.resolve()
   private callId: null | string = null
   private stopped = false
-  private failures = 0
+  private ended = false
+  private refusals = 0
+  private retries = 0
+  private retriesAfterEnd = 0
+  private waitingSince: null | number = null
+  /** What the last failed send said, for the call UI. */
+  private lastFailure: string | undefined
   private timer: null | ReturnType<typeof setTimeout> = null
+  private retryTimer: null | ReturnType<typeof setTimeout> = null
+  private health: TranscriptHealth = { state: 'saving' }
 
   constructor(
     /** The call's id once known (GPT-Live's session id); a random one is minted if it never is. */
     private readonly callIdOf: () => null | string,
     private readonly send: (callId: string, utterances: VoiceUtteranceWire[]) => Promise<TranscriptVerdict>,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly onHealth: (health: TranscriptHealth) => void = () => {}
   ) {}
+
+  get status(): TranscriptHealth {
+    return this.health
+  }
 
   heard(fragment: LiveTranscriptFragment): void {
     this.transcript.add(fragment, this.now())
@@ -193,13 +261,14 @@ export class LiveTranscriptSync {
 
   /** Send what is ready; `all` includes what is still being spoken (call end, tab hidden). */
   flush(all = false): Promise<void> {
-    this.chain = this.chain.then(() => this.sendNow(all))
+    this.chain = this.chain.then(() => this.sendNow(all || this.ended))
 
     return this.chain
   }
 
-  /** The call ended: send everything, then stop the timer. */
+  /** The call ended: send everything. Unsent words keep being retried for a while after. */
   finish(): Promise<void> {
+    this.ended = true
     this.clearTimer()
 
     return this.flush(true)
@@ -213,11 +282,45 @@ export class LiveTranscriptSync {
     }, FLUSH_DELAY_MS)
   }
 
+  private scheduleRetry(): void {
+    if (this.stopped || this.retryTimer !== null) {
+      return
+    }
+
+    const delay = RETRY_DELAYS_MS[Math.min(this.retries, RETRY_DELAYS_MS.length - 1)]
+    this.retries += 1
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      void this.flush(true)
+    }, delay)
+  }
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer)
       this.timer = null
     }
+  }
+
+  private report(health: TranscriptHealth): void {
+    const same = JSON.stringify(health) === JSON.stringify(this.health)
+    this.health = health
+
+    if (!same) {
+      this.onHealth(health)
+    }
+  }
+
+  private stop(why: Extract<TranscriptHealth, { state: 'stopped' }>['why'], reason?: string): void {
+    this.stopped = true
+    this.clearTimer()
+
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
+
+    this.report({ state: 'stopped', why, unsaved: this.transcript.unsent, ...(reason ? { reason } : {}) })
   }
 
   private async sendNow(all: boolean): Promise<void> {
@@ -234,41 +337,110 @@ export class LiveTranscriptSync {
     this.callId ??= this.callIdOf() ?? localCallId()
 
     for (let start = 0; start < items.length; start += BATCH_SIZE) {
-      if (!(await this.sendBatch(this.callId, items.slice(start, start + BATCH_SIZE)))) {
+      const outcome = await this.sendBatch(this.callId, items.slice(start, start + BATCH_SIZE))
+
+      if (outcome !== 'stored') {
         this.transcript.restore(items.slice(start + BATCH_SIZE))
+        this.afterSetback(outcome)
 
         return
       }
     }
+
+    this.retries = 0
+    this.waitingSince = null
+    this.report({ state: 'saving' })
   }
 
-  /** One batch; false when the rest should wait (deferred, failed, or the record is off). */
-  private async sendBatch(callId: string, batch: VoiceUtteranceWire[]): Promise<boolean> {
+  /** A batch did not go in: retry later, and once the call is over, only so many times. */
+  private afterSetback(outcome: Exclude<SendOutcome, 'stored'>): void {
+    if (this.stopped || outcome === 'off') {
+      return
+    }
+
+    if (this.ended && ++this.retriesAfterEnd > MAX_RETRIES_AFTER_END) {
+      this.stop(outcome === 'deferred' ? 'no_session' : 'unreachable', this.lastFailure)
+
+      return
+    }
+
+    this.scheduleRetry()
+  }
+
+  /** One batch: what became of it. */
+  private async sendBatch(callId: string, batch: VoiceUtteranceWire[]): Promise<SendOutcome> {
     try {
       const verdict = await this.send(callId, batch)
-      this.failures = 0
+      this.refusals = 0
+      this.lastFailure = undefined
 
       if (verdict === 'off') {
-        this.stop()
+        this.transcript.restore(batch)
+        this.stop('off')
       } else if (verdict === 'deferred') {
         this.transcript.restore(batch)
+        this.waitingSince ??= this.now()
+
+        if (this.now() - this.waitingSince >= WAITING_WARN_MS) {
+          this.report({ state: 'waiting', unsaved: this.transcript.unsent })
+        }
       }
 
-      return verdict === 'stored'
-    } catch {
+      return verdict
+    } catch (error) {
       this.transcript.restore(batch)
-      this.failures += 1
+      this.lastFailure = errorText(error)
 
-      if (this.failures >= MAX_SEND_FAILURES) {
-        this.stop()
+      if (error instanceof JsonRpcGatewayError && error.code === JSON_RPC_METHOD_NOT_FOUND) {
+        this.stop('unsupported', this.lastFailure)
+
+        return 'failed'
       }
 
-      return false
+      // An answered error is the backend refusing these words; repeating it changes nothing for
+      // long. No answer at all (socket down or reconnecting) is retried for the whole call.
+      if (error instanceof JsonRpcGatewayError && ++this.refusals >= MAX_REFUSALS) {
+        this.stop('refused', this.lastFailure)
+
+        return 'failed'
+      }
+
+      this.report({ state: 'retrying', reason: this.lastFailure, unsaved: this.transcript.unsent })
+
+      return 'failed'
     }
   }
+}
 
-  private stop(): void {
-    this.stopped = true
-    this.clearTimer()
+/** The call UI's copy for transcript health (`notifications.voice` in the i18n catalog). */
+export interface TranscriptHealthCopy {
+  liveTranscriptLost: (unsaved: number, reason: string) => string
+  liveTranscriptOff: string
+  liveTranscriptRefused: (reason: string) => string
+  liveTranscriptRetrying: (reason: string, unsaved: number) => string
+  liveTranscriptUnsupported: string
+  liveTranscriptWaiting: (unsaved: number) => string
+}
+
+/** What the call UI says about the transcript, or `null` when the words are being kept. */
+export function transcriptHealthMessage(health: TranscriptHealth, copy: TranscriptHealthCopy): null | string {
+  switch (health.state) {
+    case 'saving':
+      return null
+
+    case 'waiting':
+      return copy.liveTranscriptWaiting(health.unsaved)
+
+    case 'retrying':
+      return copy.liveTranscriptRetrying(health.reason, health.unsaved)
+
+    case 'stopped':
+      return {
+        no_session: () => copy.liveTranscriptLost(health.unsaved, 'no session'),
+        off: () => copy.liveTranscriptOff,
+        refused: () => copy.liveTranscriptRefused(health.reason ?? 'refused'),
+        unreachable: () => copy.liveTranscriptLost(health.unsaved, health.reason ?? 'no answer'),
+        unsupported: () => copy.liveTranscriptUnsupported
+      }[health.why]()
   }
 }

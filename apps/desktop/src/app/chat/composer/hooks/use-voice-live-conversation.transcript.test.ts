@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import type { VoiceUtteranceWire } from '@hermes/shared'
+import { JSON_RPC_METHOD_NOT_FOUND, JsonRpcGatewayError, type VoiceUtteranceWire } from '@hermes/shared'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LiveTranscriptFragment, VoiceLiveHandlers } from '@/lib/voice-live'
 import type { TranscriptVerdict } from '@/lib/voice-live-transcript'
+import { $notifications, clearNotifications } from '@/store/notifications'
 
 import { useVoiceLiveConversation } from './use-voice-live-conversation'
 
@@ -73,6 +74,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clearNotifications()
+  $notifications.set([])
   vi.useRealTimers()
 })
 
@@ -123,5 +126,57 @@ describe('GPT-Live call record', () => {
     await act(async () => hook.result.current.end())
 
     expect(transport.sessions).toHaveLength(1)
+  })
+
+  it('says in the call UI, while the call runs, that its words are not being saved, and clears it once they are', async () => {
+    const outcomes: Array<Error | TranscriptVerdict> = [new Error('Hermes gateway connection closed'), 'stored']
+
+    const recordTranscript = vi.fn(async () => {
+      const next = outcomes.shift() ?? 'stored'
+
+      if (next instanceof Error) {
+        throw next
+      }
+
+      return next
+    })
+
+    const hook = mount(recordTranscript)
+    await act(async () => hook.result.current.start())
+    await heard('user', 'this matters')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+
+    const warning = $notifications.get().find(item => item.id === 'voice-live-transcript')
+    expect(warning).toMatchObject({ kind: 'warning', persistent: true, title: 'Call transcript not being saved' })
+    expect(warning?.message).toContain('Hermes gateway connection closed')
+
+    // The retry gets through: the warning goes away on its own.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(recordTranscript).toHaveBeenCalledTimes(2)
+    expect($notifications.get().some(item => item.id === 'voice-live-transcript')).toBe(false)
+    await act(async () => hook.result.current.end())
+  })
+
+  it('a backend that cannot keep the call says so at once instead of stopping silently', async () => {
+    const recordTranscript = vi.fn(async () => {
+      throw new JsonRpcGatewayError('Method not found', { code: JSON_RPC_METHOD_NOT_FOUND })
+    })
+
+    const hook = mount(recordTranscript)
+    await act(async () => hook.result.current.start())
+    await heard('user', 'hello')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+
+    expect($notifications.get().find(item => item.id === 'voice-live-transcript')?.message).toMatch(
+      /cannot keep call transcripts/
+    )
+    await act(async () => hook.result.current.end())
+    expect(recordTranscript).toHaveBeenCalledTimes(1)
   })
 })

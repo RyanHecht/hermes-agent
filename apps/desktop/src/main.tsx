@@ -50,6 +50,7 @@ import { installBrowserTabTitle } from './store/browser-tab-title'
 import { installShellAttribute } from './store/shell-variant'
 import { installSidebarSnapshotBoot } from './store/sidebar-snapshot'
 import { installVisitorAccess } from './store/visitor-access'
+import { installWebappFreshnessCheck } from './store/webapp-freshness'
 import { redialAfterNousSignIn } from './store/window-machine-redial'
 import { isAuxiliaryWindow } from './store/windows'
 import { ThemeProvider } from './themes/context'
@@ -67,6 +68,8 @@ installImeEscapeGuard()
 installSelectionCopyColorGuard()
 // Browser host only: the tab carries session status while the user is away.
 installBrowserTabTitle()
+// Browser host only: a tab open across a gateway update offers to load the new build.
+installWebappFreshnessCheck()
 // One preferences store per machine, shared by native Desktop and its Webapp (#145213).
 startUiPreferencesSync(window.hermesDesktop?.uiPreferences)
 // <html data-shell> gates every redesign rule, including body-portalled surfaces;

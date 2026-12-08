@@ -500,6 +500,11 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       openGateways: string
       openMaintenance: string
     }
+    webapp: {
+      newerTitle: string
+      newerMessage: string
+      reload: string
+    }
     voice: {
       configureSpeechToText: string
       couldNotStartSession: string
@@ -526,6 +531,13 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       liveError: string
       liveDelegationFailed: string
       liveReplyUndelivered: string
+      liveTranscriptNotSaved: string
+      liveTranscriptRetrying: (reason: string, unsaved: number) => string
+      liveTranscriptWaiting: (unsaved: number) => string
+      liveTranscriptUnsupported: string
+      liveTranscriptRefused: (reason: string) => string
+      liveTranscriptOff: string
+      liveTranscriptLost: (unsaved: number, reason: string) => string
       liveUnavailable: (reason: string) => string
     }
     // Native OS notification copy (titles + generic fallback bodies). Dynamic

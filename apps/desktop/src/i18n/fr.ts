@@ -507,6 +507,11 @@ export const frOverrides = {
       openGateways: 'Ouvrir les gateways',
       openMaintenance: 'Ouvrir Maintenance'
     },
+    webapp: {
+      newerTitle: 'Hermes a été mis à jour',
+      newerMessage: 'Cet onglet utilise encore la version avec laquelle il a été ouvert. Rechargez pour utiliser la nouvelle.',
+      reload: 'Recharger'
+    },
     voice: {
       configureSpeechToText: 'Configurez la reconnaissance vocale pour utiliser le mode vocal.',
       couldNotStartSession: 'Impossible de démarrer la session vocale',
@@ -534,6 +539,17 @@ export const frOverrides = {
       liveError: 'Voix en direct',
       liveDelegationFailed: 'Impossible de transmettre la demande à Hermes',
       liveReplyUndelivered: 'La réponse de Hermes n’a pas pu être transmise à la voix. Elle est dans le chat.',
+      liveTranscriptNotSaved: 'La transcription de l’appel n’est pas enregistrée',
+      liveTranscriptRetrying: (reason, unsaved) =>
+        `L’enregistrement de ce qui a été dit a échoué (${reason}). Nouvel essai ; ${unsaved} ligne(s) en attente.`,
+      liveTranscriptWaiting: unsaved =>
+        `Ce chat n’a pas encore de session où garder l’appel ; ${unsaved} ligne(s) en attente.`,
+      liveTranscriptUnsupported:
+        'Ce serveur Hermes ne peut pas garder les transcriptions d’appel. Seules les demandes confiées à Hermes sont enregistrées.',
+      liveTranscriptRefused: reason =>
+        `Hermes a refusé d’enregistrer la transcription de l’appel (${reason}). Seules les demandes confiées à Hermes sont enregistrées.`,
+      liveTranscriptOff: 'Les transcriptions d’appel sont désactivées pour ce profil (voice.store_live_transcript).',
+      liveTranscriptLost: (unsaved, reason) => `${unsaved} ligne(s) de l’appel n’ont pas pu être enregistrées (${reason}).`,
       liveUnavailable: reason =>
         `Le chat vocal GPT-Live n'est pas disponible : ${reason}. Utilisation de la reconnaissance vocale à la place.`
     },

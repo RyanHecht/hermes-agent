@@ -294,6 +294,11 @@ export const zhOverrides = {
       openaiTtsNeedsKey: 'OpenAI TTS 需要 VOICE_TOOLS_OPENAI_KEY 或 OPENAI_API_KEY。',
       codeSkewRestartRequired: '更新后此后端仍在运行旧代码。请重启以加载新代码。'
     },
+    webapp: {
+      newerTitle: 'Hermes 已更新',
+      newerMessage: '此标签页仍在运行打开时的版本。重新加载以使用新版本。',
+      reload: '重新加载'
+    },
     voice: {
       configureSpeechToText: '配置语音转文字后即可使用语音模式。',
       couldNotStartSession: '无法启动语音会话',
@@ -320,6 +325,13 @@ export const zhOverrides = {
       liveError: '实时语音',
       liveDelegationFailed: '无法将请求交给 Hermes',
       liveReplyUndelivered: '无法将 Hermes 的回答交给语音。回答在聊天中。',
+      liveTranscriptNotSaved: '通话记录未保存',
+      liveTranscriptRetrying: (reason, unsaved) => `保存通话内容失败（${reason}）。正在重试；${unsaved} 行待保存。`,
+      liveTranscriptWaiting: unsaved => `此聊天还没有可保存通话的会话；${unsaved} 行待保存。`,
+      liveTranscriptUnsupported: '此 Hermes 服务器无法保存通话记录。只有交给 Hermes 的请求会被保存。',
+      liveTranscriptRefused: reason => `Hermes 拒绝保存通话记录（${reason}）。只有交给 Hermes 的请求会被保存。`,
+      liveTranscriptOff: '此配置文件已关闭通话记录（voice.store_live_transcript）。',
+      liveTranscriptLost: (unsaved, reason) => `通话中有 ${unsaved} 行无法保存（${reason}）。`,
       liveUnavailable: reason => `GPT-Live 语音聊天不可用：${reason}。已改用语音转文字。`
     },
     native: {

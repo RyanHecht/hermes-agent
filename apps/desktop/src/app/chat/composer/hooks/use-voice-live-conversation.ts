@@ -11,9 +11,14 @@ import {
   VoiceLiveSession
 } from '@/lib/voice-live'
 import { type LiveTurnReply, nextTurnStep, spokenPart } from '@/lib/voice-live-reply'
-import { LiveTranscriptSync, type TranscriptVerdict } from '@/lib/voice-live-transcript'
+import {
+  LiveTranscriptSync,
+  type TranscriptHealth,
+  transcriptHealthMessage,
+  type TranscriptVerdict
+} from '@/lib/voice-live-transcript'
 import { isVoiceStopCommand } from '@/lib/voice-stop-word'
-import { notify, notifyError } from '@/store/notifications'
+import { dismissNotification, notify, notifyError } from '@/store/notifications'
 
 import { useComposerScope } from '../scope'
 
@@ -26,6 +31,8 @@ const LATE_REPLY_MS = 5 * 60_000
 /** A superseding delegation waits this long for the interrupted turn to stop before it submits. */
 const INTERRUPT_WAIT_MS = 2_000
 const TICK_MS = 200
+/** One warning for the call's transcript at a time: a newer state replaces it, saving again clears it. */
+const TRANSCRIPT_NOTICE_ID = 'voice-live-transcript'
 /** Said by the voice when Hermes's answer could not be handed to it. */
 export const UNDELIVERED_REPLY_NOTICE = "I couldn't deliver that result to the voice. It's in the chat."
 /** Quiet after the last user transcript fragment before the utterance is judged
@@ -256,6 +263,27 @@ export function useVoiceLiveConversation({
       setStatus('listening')
     }
   }, [])
+
+  /** Whether the call's words are being kept, said in the call UI the moment it changes: a recorder
+   *  that stops or keeps failing must never go quiet (a whole call was lost that way, 2026-12-08). */
+  const showTranscriptHealth = useCallback(
+    (health: TranscriptHealth) => {
+      const message = transcriptHealthMessage(health, voiceCopy)
+
+      if (message === null) {
+        dismissNotification(TRANSCRIPT_NOTICE_ID)
+      } else {
+        notify({
+          id: TRANSCRIPT_NOTICE_ID,
+          kind: 'warning',
+          message,
+          persistent: true,
+          title: voiceCopy.liveTranscriptNotSaved
+        })
+      }
+    },
+    [voiceCopy]
+  )
 
   /** The call ended: what it still holds goes out, including words still being spoken. */
   const finishTranscript = useCallback((session: null | VoiceLiveSession) => {
@@ -520,7 +548,9 @@ export function useVoiceLiveConversation({
           session,
           sync: new LiveTranscriptSync(
             () => session.sessionId,
-            (callId, utterances) => latest.current.recordTranscript?.(callId, utterances) ?? Promise.resolve('off')
+            (callId, utterances) => latest.current.recordTranscript?.(callId, utterances) ?? Promise.resolve('off'),
+            Date.now,
+            showTranscriptHealth
           )
         }
       : null
@@ -557,7 +587,7 @@ export function useVoiceLiveConversation({
       setStatus('idle')
       latest.current.onFatalError?.()
     }
-  }, [end, finishTranscript, levelStore, refreshStatus, setDelegation, submitDelegation, voiceCopy])
+  }, [end, finishTranscript, levelStore, refreshStatus, setDelegation, showTranscriptHealth, submitDelegation, voiceCopy])
 
   /** Quiet progress for the voice while Hermes runs a tool. */
   const reportProgress = useCallback((session: VoiceLiveSession, delegationId: string) => {

@@ -510,6 +510,11 @@ export const esOverrides = {
       openGateways: 'Abrir Gateways',
       openMaintenance: 'Abrir Mantenimiento'
     },
+    webapp: {
+      newerTitle: 'Hermes se actualizó',
+      newerMessage: 'Esta pestaña sigue con la versión con la que se abrió. Recarga para usar la nueva.',
+      reload: 'Recargar'
+    },
     voice: {
       configureSpeechToText: 'Configura voz a texto para usar el modo de voz.',
       couldNotStartSession: 'No se pudo iniciar la sesión de voz',
@@ -537,6 +542,16 @@ export const esOverrides = {
       liveError: 'Voz en vivo',
       liveDelegationFailed: 'No se pudo pasar la solicitud a Hermes',
       liveReplyUndelivered: 'No se pudo pasar la respuesta de Hermes a la voz. Está en el chat.',
+      liveTranscriptNotSaved: 'No se está guardando la transcripción de la llamada',
+      liveTranscriptRetrying: (reason, unsaved) =>
+        `No se pudo guardar lo dicho (${reason}). Reintentando; ${unsaved} línea(s) en espera.`,
+      liveTranscriptWaiting: unsaved => `Este chat aún no tiene una sesión donde guardar la llamada; ${unsaved} línea(s) en espera.`,
+      liveTranscriptUnsupported:
+        'Este servidor de Hermes no puede guardar transcripciones de llamadas. Solo se guardan las peticiones enviadas a Hermes.',
+      liveTranscriptRefused: reason =>
+        `Hermes rechazó guardar la transcripción de la llamada (${reason}). Solo se guardan las peticiones enviadas a Hermes.`,
+      liveTranscriptOff: 'Las transcripciones de llamadas están desactivadas en este perfil (voice.store_live_transcript).',
+      liveTranscriptLost: (unsaved, reason) => `No se pudieron guardar ${unsaved} línea(s) de la llamada (${reason}).`,
       liveUnavailable: reason =>
         `El chat de voz GPT-Live no está disponible: ${reason}. Se usará voz a texto en su lugar.`
     },

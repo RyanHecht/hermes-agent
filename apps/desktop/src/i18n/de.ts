@@ -507,6 +507,11 @@ export const deOverrides = {
       openGateways: 'Gateways öffnen',
       openMaintenance: 'Wartung öffnen'
     },
+    webapp: {
+      newerTitle: 'Hermes wurde aktualisiert',
+      newerMessage: 'Dieser Tab läuft noch mit der Version, mit der er geöffnet wurde. Neu laden, um die neue zu verwenden.',
+      reload: 'Neu laden'
+    },
     voice: {
       configureSpeechToText: 'Richten Sie Speech-to-Text ein, um den Sprachmodus zu verwenden.',
       couldNotStartSession: 'Sprachsession konnte nicht gestartet werden',
@@ -534,6 +539,17 @@ export const deOverrides = {
       liveError: 'Live-Sprache',
       liveDelegationFailed: 'Anfrage konnte nicht an Hermes übergeben werden',
       liveReplyUndelivered: 'Die Antwort von Hermes konnte nicht an die Stimme übergeben werden. Sie steht im Chat.',
+      liveTranscriptNotSaved: 'Gesprächsprotokoll wird nicht gespeichert',
+      liveTranscriptRetrying: (reason, unsaved) =>
+        `Das Gesagte konnte nicht gespeichert werden (${reason}). Neuer Versuch; ${unsaved} Zeile(n) warten.`,
+      liveTranscriptWaiting: unsaved => `Dieser Chat hat noch keine Sitzung für das Gespräch; ${unsaved} Zeile(n) warten.`,
+      liveTranscriptUnsupported:
+        'Dieser Hermes-Server kann keine Gesprächsprotokolle speichern. Nur die an Hermes übergebenen Anfragen werden gespeichert.',
+      liveTranscriptRefused: reason =>
+        `Hermes hat das Speichern des Gesprächsprotokolls abgelehnt (${reason}). Nur die an Hermes übergebenen Anfragen werden gespeichert.`,
+      liveTranscriptOff: 'Gesprächsprotokolle sind für dieses Profil ausgeschaltet (voice.store_live_transcript).',
+      liveTranscriptLost: (unsaved, reason) =>
+        `${unsaved} Zeile(n) des Gesprächs konnten nicht gespeichert werden (${reason}).`,
       liveUnavailable: reason =>
         `GPT-Live-Sprachchat ist nicht verfügbar: ${reason}. Stattdessen wird Sprache-zu-Text verwendet.`
     },

@@ -469,6 +469,11 @@ export const en: Translations = {
       openGateways: 'Open Gateways',
       openMaintenance: 'Open Maintenance'
     },
+    webapp: {
+      newerTitle: 'Hermes was updated',
+      newerMessage: 'This tab still runs the version it was opened with. Reload to use the new one.',
+      reload: 'Reload'
+    },
     voice: {
       configureSpeechToText: 'Configure speech-to-text to use voice mode.',
       couldNotStartSession: 'Could not start voice session',
@@ -496,6 +501,16 @@ export const en: Translations = {
       liveError: 'Live voice',
       liveDelegationFailed: 'Could not hand the request to Hermes',
       liveReplyUndelivered: "Hermes's answer could not be passed to the voice. It's in the chat.",
+      liveTranscriptNotSaved: 'Call transcript not being saved',
+      liveTranscriptRetrying: (reason, unsaved) =>
+        `Saving what was said failed (${reason}). Retrying; ${unsaved} line(s) waiting.`,
+      liveTranscriptWaiting: unsaved => `This chat has no session to keep the call in yet; ${unsaved} line(s) waiting.`,
+      liveTranscriptUnsupported:
+        'This Hermes server cannot keep call transcripts. Only the requests handed to Hermes are saved.',
+      liveTranscriptRefused: reason =>
+        `Hermes refused to save the call transcript (${reason}). Only the requests handed to Hermes are saved.`,
+      liveTranscriptOff: 'Call transcripts are turned off for this profile (voice.store_live_transcript).',
+      liveTranscriptLost: (unsaved, reason) => `${unsaved} line(s) of the call could not be saved (${reason}).`,
       liveUnavailable: reason => `GPT-Live voice chat is not available: ${reason}. Using speech-to-text instead.`
     },
     native: {

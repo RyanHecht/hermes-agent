@@ -248,6 +248,10 @@ voice:
 
 A third-party client on the `voice-live` surface records its calls the same way.
 
+**A call that is not being kept says so.** If the record cannot be saved, the call shows a warning while it runs (*Call transcript not being saved*) instead of stopping quietly: while the gateway is unreachable (the words are kept and retried, also for a few minutes after the call ends; the warning clears once they are saved), when the server refuses them or has no `voice.transcript.record`, when `store_live_transcript` is off, or when a new chat has no session to keep them in.
+
+**A Webapp tab outlives an update.** A browser tab keeps running the build it was opened with after the gateway restarts with a newer one; the Webapp checks the served build when the tab comes back into view and every 15 minutes, and offers *Reload* when it changed.
+
 Not supported in this mode: the Nous-managed audio proxy (direct key only), the CLI/TUI (`/voice` keeps the chained loop), and the `tts` tool (it keeps using `tts.provider`).
 
 ### Voice chat model
