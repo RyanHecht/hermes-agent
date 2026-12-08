@@ -337,7 +337,8 @@ async def _voice_transcript(authority, ws, reader, sid, marker, receipt):
     target = physical_target(authority, SessionRef(authority.profile_id, sid))
     seed_messages(store, target, {'role': 'user', 'content': 'TYPED_TEXT'})
     secret = 'sk-proj-' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6'
-    said = [{'id': 'u1', 'seq': 1, 'speaker': 'user', 'text': f'hi, my key is {secret}', 'start_ms': 0, 'end_ms': 900},
+    said = [{'id': 'u1', 'seq': 1, 'speaker': 'user', 'text': f'hi, my key is {secret}', 'start_ms': 0, 'end_ms': 900,
+             'ago_ms': 60_000},
             {'id': 'a1', 'seq': 2, 'speaker': 'assistant', 'text': 'VOICE_ANSWERED_ITSELF'},
             {'id': 'u2', 'seq': 3, 'speaker': 'user', 'text': 'check the build', 'delegation_id': 'del_1'},
             {'id': 'blank', 'seq': 4, 'speaker': 'assistant', 'text': '  '}]
@@ -361,6 +362,21 @@ async def _voice_transcript(authority, ws, reader, sid, marker, receipt):
     assert _error(unknown) == 'not_found', unknown
     denied = await _call(reader, 'voice.transcript.record', **call, utterances=said)
     assert _error(denied) == 'permission_denied', denied
+    # The timeline read: whole calls, each line marked by who handled it, placed by when it was said
+    # (u1 said a minute before it was sent), readable with a read-only grant, never the transcript.
+    for client in (ws, reader):
+        listed = await (rpc(ws, 'voice.transcript.list', session_id=sid) if client is ws
+                        else _call(reader, 'voice.transcript.list', session_id=sid))
+        (listed_call,) = listed['result']['calls']
+        lines = listed_call['utterances']
+        assert listed['result']['next_before'] is None, listed
+        assert [(u['id'], u['speaker'], u.get('delegation_id')) for u in lines] == [
+            ('u1', 'user', None), ('a1', 'assistant', None), ('u2', 'user', 'del_1')], lines
+        assert secret not in lines[0]['text']
+        assert lines[1]['spoken_at'] - lines[0]['spoken_at'] >= 59, lines
+        assert listed_call['began_at'] == lines[0]['spoken_at'], listed_call
+    assert _error(await rpc(ws, 'voice.transcript.list', session_id=sid, limit=0)) == 'invalid_params'
+    assert _error(await rpc(ws, 'voice.transcript.list', session_id=sid, profile='foreign')) == 'profile_mismatch'
     home = Path(os.environ['HERMES_HOME'])
     config = home / 'config.yaml'
     config.write_text(config.read_text(encoding='utf-8') + 'voice:\n  store_live_transcript: false\n', encoding='utf-8')

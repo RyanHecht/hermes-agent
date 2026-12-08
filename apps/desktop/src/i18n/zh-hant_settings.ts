@@ -870,6 +870,9 @@ export const zhHantSettings = {
       voiceShortcutHintTitle: '語音錄製快捷鍵',
       voiceShortcutHintDesc:
         '請在「設定 → 鍵盤快捷鍵」中設定語音錄製快捷鍵（「Start / stop voice conversation」）。voice.record_key 設定僅適用於 CLI 和 TUI。',
+      showVoiceOnlyLinesTitle: '顯示僅語音的內容',
+      showVoiceOnlyLinesDesc:
+        '顯示即時語音通話中從未成為聊天訊息的內容：僅由語音模型聽到或說出的話。通話標題與語音摘要會保留。',
       desktopReadAloudTitle: '在此應用程式中朗讀回覆',
       desktopReadAloudDesc:
         '在 Desktop 中朗讀每則完成的回覆。與輸入框按鈕是同一個開關；對所有開啟的視窗生效，關閉後會立即停止正在朗讀的回覆。下方的「朗讀回覆」用於訊息平台和 CLI。',

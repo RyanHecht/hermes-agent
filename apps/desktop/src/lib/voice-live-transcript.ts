@@ -30,6 +30,8 @@ const RELAY_WINDOW_MS = 60_000
 
 interface Utterance {
   wire: VoiceUtteranceWire
+  /** When its first words arrived (ms, this clock): sent as `ago_ms`, so the owner places it in time. */
+  startedAt: number
   lastAt: number
   dirty: boolean
 }
@@ -55,6 +57,7 @@ export class LiveCallTranscript {
       utterance = {
         dirty: true,
         lastAt: now,
+        startedAt: now,
         wire: {
           id: `${fragment.speaker === 'user' ? 'u' : 'a'}${this.seq}`,
           seq: this.seq,
@@ -113,7 +116,11 @@ export class LiveCallTranscript {
 
       if (utterance.dirty && utterance.wire.text.trim() && (all || finished)) {
         utterance.dirty = false
-        out.push({ ...utterance.wire, text: utterance.wire.text.trim().slice(0, MAX_UTTERANCE_CHARS) })
+        out.push({
+          ...utterance.wire,
+          ago_ms: Math.max(0, Math.round(now - utterance.startedAt)),
+          text: utterance.wire.text.trim().slice(0, MAX_UTTERANCE_CHARS)
+        })
       }
     }
 

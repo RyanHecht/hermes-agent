@@ -496,7 +496,10 @@ CREATE TABLE IF NOT EXISTS resumable_subagents (
 -- utterance, both speakers, including turns the voice model answered itself. A record for search
 -- and review, never the transcript: no read of ``messages`` sees it, so the model context, the chat
 -- display and the prompt cache are untouched. ``delegation_id`` is set on the user utterance that
--- became a Hermes turn and on the assistant utterance that relayed its answer.
+-- became a Hermes turn and on the assistant utterance that relayed its answer. ``spoken_at`` is when
+-- the utterance began on this store's clock: the timeline places it among the session's messages. It is
+-- nullable because the column reconciler adds it to a table created before it (SQLite cannot ADD a NOT
+-- NULL column without a default); every read takes ``recorded_at`` for a NULL.
 CREATE TABLE IF NOT EXISTS voice_transcripts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -512,6 +515,7 @@ CREATE TABLE IF NOT EXISTS voice_transcripts (
     client TEXT,
     recorded_at REAL NOT NULL,
     updated_at REAL NOT NULL,
+    spoken_at REAL,
     UNIQUE (session_id, call_id, utterance_id)
 );
 CREATE INDEX IF NOT EXISTS idx_voice_transcripts_call ON voice_transcripts(call_id, utterance_id);

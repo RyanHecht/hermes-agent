@@ -36,6 +36,16 @@ export const zhHantAssistant = {
       loadingSession: '正在載入工作階段',
       showEarlier: '顯示較早的訊息',
       showNewer: '顯示較新的訊息',
+      voiceCall: {
+        title: '語音通話',
+        duration: minutes => `${minutes} 分鐘`,
+        voiceOnly: '僅語音',
+        spokenByVoice: '由語音說出',
+        spokenSummary: '語音摘要',
+        fromVoice: '來自語音',
+        show: '顯示語音通話內容',
+        hide: '隱藏語音通話內容'
+      },
       loadingResponse: 'Hermes 正在載入回覆',
       resumeWhenBackgroundDone: count =>
         count === 1 ? '背景工作完成後將自動繼續' : `${count} 個背景工作完成後將自動繼續`,

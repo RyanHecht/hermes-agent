@@ -171,7 +171,8 @@ def _select_matching_ids(conn, batch: list[str], sql_template: str, extra_params
 
 _GHOST_PREDICATE = (
     "source = 'tui' AND title IS NULL AND ended_at IS NOT NULL AND started_at < ? "
-    "AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)"
+    "AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id) "
+    "AND NOT EXISTS (SELECT 1 FROM voice_transcripts v WHERE v.session_id = sessions.id)"
 )
 
 

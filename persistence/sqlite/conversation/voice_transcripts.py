@@ -21,7 +21,10 @@ from .._backend import SQLiteStore, register_repository, translated
 __all__ = ["SQLiteVoiceTranscriptRepository"]
 
 _COLUMNS = ("id, session_id, call_id, utterance_id, seq, speaker, text, delegation_id, start_ms, end_ms, surface, "
-            "client, recorded_at, updated_at")
+            "client, recorded_at, updated_at, spoken_at")
+
+# A row written before the column existed has no ``spoken_at``: it was said about when it was stored.
+_SPOKEN_AT = "COALESCE(spoken_at, recorded_at)"
 
 # The target and every compression ancestor: an utterance first written before compaction rotated the
 # conversation is the same utterance after it.
@@ -32,7 +35,7 @@ _ANCESTRY_MATCH_SQL = """WITH RECURSIVE lineage(id) AS (SELECT ? UNION
   WHERE v.call_id = ? AND v.utterance_id = ? LIMIT 1"""
 
 _INSERT_SQL = f"""INSERT INTO voice_transcripts ({_COLUMNS.split(', ', 1)[1]})
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
 _UPDATE_SQL = ("UPDATE voice_transcripts SET text = ?, delegation_id = ?, end_ms = ?, seq = ?, updated_at = ? "
                "WHERE id = ?")
@@ -77,7 +80,8 @@ def _row(row: sqlite3.Row) -> VoiceTranscriptRow:
         id=row["id"], session_id=SessionId(row["session_id"]), call_id=row["call_id"],
         utterance_id=row["utterance_id"], seq=row["seq"], speaker=VoiceSpeaker(row["speaker"]), text=row["text"],
         delegation_id=row["delegation_id"], start_ms=row["start_ms"], end_ms=row["end_ms"], surface=row["surface"],
-        client=row["client"], recorded_at=row["recorded_at"], updated_at=row["updated_at"])
+        client=row["client"], recorded_at=row["recorded_at"], updated_at=row["updated_at"],
+        spoken_at=row["spoken_at"] if row["spoken_at"] is not None else row["recorded_at"])
 
 
 def _write_one(conn: sqlite3.Connection, session_id: str, call: VoiceCall, item: VoiceUtterance, now: float) -> int:
@@ -85,7 +89,8 @@ def _write_one(conn: sqlite3.Connection, session_id: str, call: VoiceCall, item:
     if found is None:
         conn.execute(_INSERT_SQL, (
             session_id, call.call_id, item.utterance_id, item.seq, item.speaker.value, item.text, item.delegation_id,
-            item.start_ms, item.end_ms, call.surface, call.client, now, now))
+            item.start_ms, item.end_ms, call.surface, call.client, now, now,
+            item.spoken_at if item.spoken_at is not None else now))
         return 1
     delegation_id = item.delegation_id or found["delegation_id"]
     end_ms = item.end_ms if item.end_ms is not None else found["end_ms"]
@@ -125,6 +130,20 @@ class SQLiteVoiceTranscriptRepository:
                f"WHERE v.session_id IN ({marks}) {call_clause} ORDER BY c.first_id, v.seq, v.id")
         with translated():
             rows = self._store.holder()._read_all(sql, [*session_ids, *params])
+        return tuple(_row(r) for r in rows)
+
+    def page(self, session_ids: Sequence[SessionId], *, limit: int,
+             before: Optional[float] = None) -> tuple[VoiceTranscriptRow, ...]:
+        if not session_ids or limit <= 0:
+            return ()
+        marks = ",".join("?" * len(session_ids))
+        bound, params = (f"HAVING MIN({_SPOKEN_AT}) < ?", [float(before)]) if before is not None else ("", [])
+        sql = (f"SELECT {', '.join('v.' + c for c in _COLUMNS.split(', '))} FROM voice_transcripts v "
+               f"JOIN (SELECT call_id, MIN({_SPOKEN_AT}) AS began FROM voice_transcripts WHERE session_id IN ({marks}) "
+               f"GROUP BY call_id {bound} ORDER BY began DESC LIMIT ?) c ON c.call_id = v.call_id "
+               f"WHERE v.session_id IN ({marks}) ORDER BY c.began, v.call_id, v.seq, v.id")
+        with translated():
+            rows = self._store.holder()._read_all(sql, [*session_ids, *params, int(limit), *session_ids])
         return tuple(_row(r) for r in rows)
 
     def search(self, query: str, *, limit: int, session_ids: Optional[Sequence[SessionId]] = None,

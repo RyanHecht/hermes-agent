@@ -208,13 +208,18 @@ _NOT_A_LAUNCH_STUB_SQL = (
     "(s.message_count > 0 OR EXISTS (SELECT 1 FROM session_admissions a WHERE a.target_session_id = s.id))")
 
 
+# A live voice call recorded in a chat that never delegated holds no message, yet it is a conversation.
+_HAS_VOICE_RECORD_SQL = "EXISTS (SELECT 1 FROM voice_transcripts v WHERE v.session_id = s.id)"
+
+
 def launch_stub_filter_sql(db) -> str:
     """``sessions s`` predicate that drops empty launch stubs (the CLI crashed or a resume failed before
     the first turn). A read-only open does not migrate, so a store from before the runtime tables may
-    lack ``session_admissions``; messages alone decide there."""
-    if db._read_all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_admissions'"):
-        return _NOT_A_LAUNCH_STUB_SQL
-    return "s.message_count > 0"
+    lack ``session_admissions`` or ``voice_transcripts``; what exists decides there."""
+    tables = {row[0] for row in db._read_all(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('session_admissions', 'voice_transcripts')")}
+    base = _NOT_A_LAUNCH_STUB_SQL if "session_admissions" in tables else "s.message_count > 0"
+    return f"({base} OR {_HAS_VOICE_RECORD_SQL})" if "voice_transcripts" in tables else base
 
 
 def _source_match_clause(sources, local_created_sources=None) -> tuple[str, list]:

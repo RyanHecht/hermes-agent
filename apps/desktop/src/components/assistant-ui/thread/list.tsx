@@ -28,6 +28,7 @@ import { usePaneLifecycle, usePaneVisible } from '@/components/pane-shell/pane-v
 import { useI18n } from '@/i18n'
 import { messagePaintWeight } from '@/lib/render-weight'
 import { cn } from '@/lib/utils'
+import { placeVoiceCalls, type TimelineTurn, type VoicePlacement, type VoiceSegment } from '@/lib/voice-timeline'
 import { usePortalShell } from '@/store/shell-variant'
 import {
   COMPOSER_CLEARANCE_SLOT,
@@ -47,6 +48,8 @@ import {
   threadScrollStorageKey,
   threadScrollTargetTop
 } from '@/store/thread-scroll'
+import { $showVoiceOnlyLines } from '@/store/voice-prefs'
+import { $voiceCalls, refreshVoiceTimeline } from '@/store/voice-timeline'
 import { isSecondaryWindow } from '@/store/windows'
 
 import { MessageRenderBoundary } from '../message-render-boundary'
@@ -66,6 +69,7 @@ import { useThreadResizePin } from './use-thread-resize-pin'
 import { useTimelineReveal } from './use-timeline-reveal'
 import { useNewerPagePin, useTranscriptEdgePaging } from './use-transcript-edge-paging'
 import { useWheelScrollHoverRest } from './use-wheel-scroll-hover-rest'
+import { VoiceSegments, VoiceTurnsContext } from './voice-call-lines'
 
 type ThreadMessageComponents = ComponentProps<typeof ThreadPrimitive.MessageByIndex>['components']
 
@@ -446,6 +450,8 @@ interface TurnRowProps {
   group: MessageGroup
   resetKey: string
   virtualized: boolean
+  /** A live voice call's lines said before this turn began (display only). */
+  voiceBefore?: readonly VoiceSegment[]
 }
 
 // One turn (or standalone message) of the transcript. memo() is the point:
@@ -475,7 +481,7 @@ interface TurnRowProps {
 // The live tail (newest turns) is exempt: virtualizing a turn whose final
 // size hasn't been remembered yet snaps it to a stale height when it scrolls
 // off, drifting stick-to-bottom up over old turns. See liveTailStart.
-const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized }: TurnRowProps) {
+const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized, voiceBefore }: TurnRowProps) {
   return (
     <div
       className={cn(
@@ -484,6 +490,7 @@ const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized
       )}
       data-slot="aui_message-group"
     >
+      <VoiceSegments segments={voiceBefore} />
       <MessageRenderBoundary resetKey={resetKey}>
         {group.kind === 'turn' ? (
           <div
@@ -925,7 +932,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
   const groups = useMemo(() => buildGroups(structuralSignature), [structuralSignature])
   const identitySignature = useAuiState(s => transcriptIdentitySignature(s.thread.messages))
   const [rowKeyLedger] = useState(() => new TranscriptRowKeys())
-  const renderEmpty = groups.length === 0 && Boolean(emptyPlaceholder)
+  const { renderEmpty, voicePlacement } = useVoiceThread(sessionId, groups, emptyPlaceholder)
 
   const { olderAvailable, expandWindow, expandNewerWindow, isHistorical, newerAvailable, returnToLatest } =
     useTranscriptWindow()
@@ -1856,6 +1863,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
           key={key}
           resetKey={structuralSignature}
           virtualized={!measuringPrepend && indexInVisible < tailStart}
+          voiceBefore={voicePlacement.before.get(group.id)}
         />
       )
     })
@@ -1863,7 +1871,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
     visibleRowKeysRef.current = keys
 
     return spliceBranchForkMarker(rendered, branch.fork, branch.visibleIndex)
-  }, [branch.fork, branch.visibleIndex, components, prependBaselineKeys, rowKeys, structuralSignature, tailStart, visibleGroups, visibleRowKeysRef])
+  }, [branch.fork, branch.visibleIndex, components, prependBaselineKeys, rowKeys, structuralSignature, tailStart, visibleGroups, visibleRowKeysRef, voicePlacement])
   const followingBottom = isAtBottom && !isHistorical
   const promptEdgeRef = useRef<HTMLDivElement>(null)
   const wheelShieldRef = useRef<HTMLDivElement>(null)
@@ -1908,7 +1916,12 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
           {renderEmpty ? (
             <div className="grid flex-1 grid-rows-[minmax(0,1fr)_auto] gap-(--conversation-turn-gap)">{emptyPlaceholder}</div>
           ) : (
-            <TranscriptRowKeysContext value={rowKeyLedger}>{rows}</TranscriptRowKeysContext>
+            <TranscriptRowKeysContext value={rowKeyLedger}>
+              {/* Calls said after the last loaded turn belong below the newest page, not an older one. */}
+              <VoiceThread placement={voicePlacement} showTail={!(isHistorical && newerAvailable)}>
+                {rows}
+              </VoiceThread>
+            </TranscriptRowKeysContext>
           )}
           <TranscriptEdgeButton
             label={t.assistant.thread.showNewer}
@@ -1929,6 +1942,97 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
       </div>
       <div aria-hidden="true" className="hidden" data-slot="aui_sticky-prompt-edge" ref={promptEdgeRef} />
     </div>
+  )
+}
+
+// When each turn began and what its user said: the voice placement's input. One string, so a
+// streaming append (which changes neither) does not re-place anything.
+const TURN_FIELD = '\u0001'
+const TURN_ROW = '\u0002'
+const USER_TEXT_MATCH_CHARS = 400
+
+function turnFacts(messages: readonly { content: readonly unknown[]; id: string; metadata?: unknown; role: string }[]) {
+  return messages
+    .map(message => {
+      const custom = (message.metadata as { custom?: { timelineTimestamp?: unknown } } | undefined)?.custom
+      const at = typeof custom?.timelineTimestamp === 'number' ? String(custom.timelineTimestamp) : ''
+
+      const text =
+        message.role === 'user'
+          ? message.content
+              .map(part =>
+                (part as { text?: unknown; type?: string }).type === 'text'
+                  ? String((part as { text: unknown }).text)
+                  : ''
+              )
+              .join(' ')
+              .slice(0, USER_TEXT_MATCH_CHARS)
+              .replaceAll(TURN_FIELD, ' ')
+              .replaceAll(TURN_ROW, ' ')
+          : ''
+
+      return [message.id, at, message.role === 'user' ? 'u' : '', text].join(TURN_FIELD)
+    })
+    .join(TURN_ROW)
+}
+
+/** The session's recorded voice calls placed among the rendered turns (display only: none of it is a
+ *  chat row). Read on open; the active refresh and the running call keep it current. */
+function useVoicePlacement(sessionId: null | string, groups: readonly MessageGroup[]) {
+  useEffect(() => {
+    void refreshVoiceTimeline(sessionId)
+  }, [sessionId])
+
+  const calls = useStore($voiceCalls)[sessionId ?? '']
+  const showVoiceOnly = useStore($showVoiceOnlyLines)
+  const facts = useAuiState(s => (calls?.length ? turnFacts(s.thread.messages) : ''))
+
+  return useMemo(() => {
+    const byId = new Map(
+      facts
+        .split(TURN_ROW)
+        .filter(Boolean)
+        .map(row => {
+          const [id, at, user, text] = row.split(TURN_FIELD)
+
+          return [id, { at: at ? Number(at) : null, text: user ? text : undefined }] as const
+        })
+    )
+
+    const turns: TimelineTurn[] = groups.map(group => {
+      const fact = byId.get(group.id)
+
+      return { id: group.id, startedAt: fact?.at ?? null, userText: fact?.text }
+    })
+
+    return placeVoiceCalls(turns, calls ?? [], showVoiceOnly)
+  }, [calls, facts, groups, showVoiceOnly])
+}
+
+/** The session's calls placed among the turns, and whether the thread is empty: no turn, no recorded
+ *  call, and a placeholder to show instead. */
+function useVoiceThread(sessionId: null | string, groups: readonly MessageGroup[], emptyPlaceholder: ReactNode) {
+  const voicePlacement = useVoicePlacement(sessionId, groups)
+  const renderEmpty = groups.length === 0 && voicePlacement.tail.length === 0 && Boolean(emptyPlaceholder)
+
+  return { renderEmpty, voicePlacement }
+}
+
+/** The rendered turns with their "from voice" marks, then the calls said after the last turn. */
+function VoiceThread({
+  children,
+  placement,
+  showTail
+}: {
+  children: ReactNode
+  placement: VoicePlacement
+  showTail: boolean
+}) {
+  return (
+    <VoiceTurnsContext.Provider value={placement.fromVoice}>
+      {children}
+      {showTail ? <VoiceSegments segments={placement.tail} /> : null}
+    </VoiceTurnsContext.Provider>
   )
 }
 

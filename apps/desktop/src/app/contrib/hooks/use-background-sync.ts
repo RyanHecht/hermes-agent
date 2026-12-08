@@ -78,6 +78,7 @@ import {
   todosForHydration
 } from '@/store/todos'
 import { createTranscriptTailRefresh } from '@/store/transcript-tail'
+import { refreshVoiceTimeline } from '@/store/voice-timeline'
 
 import type { ClientSessionState } from '../../types'
 import type { GatewayRequester } from '../types'
@@ -715,6 +716,10 @@ export async function reconcileActiveTranscript({
   ) {
     return
   }
+
+  // The chat's recorded voice calls ride the same refresh (display only, never
+  // `messages`): a chat that holds only a call has no transcript page to wait for.
+  void refreshVoiceTimeline(runtimeSessionId)
 
   // Busy at both endpoints can be false even though an entire turn streamed
   // while HTTP was in flight. Never let that older read replace newer text.

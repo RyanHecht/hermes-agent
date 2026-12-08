@@ -1350,6 +1350,9 @@ export const zhOverrides = {
       voiceShortcutHintTitle: '语音录制快捷键',
       voiceShortcutHintDesc:
         '请在“设置 → 键盘快捷键”中设置语音录制快捷键（“开始 / 停止语音对话”）。voice.record_key 配置项仅适用于 CLI 和 TUI。',
+      showVoiceOnlyLinesTitle: '显示仅语音的内容',
+      showVoiceOnlyLinesDesc:
+        '显示实时语音通话中从未成为聊天消息的内容：仅由语音模型听到或说出的话。通话标题和语音摘要始终保留。',
       desktopReadAloudTitle: '在此应用中朗读回复',
       desktopReadAloudDesc:
         '在 Desktop 中朗读每条完成的回复。与输入框按钮是同一个开关；对所有打开的窗口生效，关闭后会立即停止正在朗读的回复。下方的“朗读回复”用于消息平台和 CLI。',
@@ -4542,6 +4545,16 @@ export const zhOverrides = {
       loadingSession: '正在加载会话',
       showEarlier: '显示更早的消息',
       showNewer: '显示更新的消息',
+      voiceCall: {
+        title: '语音通话',
+        duration: minutes => `${minutes} 分钟`,
+        voiceOnly: '仅语音',
+        spokenByVoice: '由语音说出',
+        spokenSummary: '语音摘要',
+        fromVoice: '来自语音',
+        show: '显示语音通话内容',
+        hide: '隐藏语音通话内容'
+      },
       loadingResponse: 'Hermes 正在加载回复',
       loadingLocalModel: model => `正在将 ${model} 载入内存`,
       processingPrompt: '正在处理提示词',

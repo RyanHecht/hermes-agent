@@ -52,7 +52,9 @@ class VoiceCall:
 @dataclass(frozen=True, slots=True)
 class VoiceUtterance:
     """One finished utterance as the client sends it: ``seq`` orders it in its call; ``delegation_id``
-    names the Hermes turn it became (a user utterance) or relayed (an assistant utterance)."""
+    names the Hermes turn it became (a user utterance) or relayed (an assistant utterance).
+    ``spoken_at`` is when it began, on the store's clock (epoch seconds; the owner derives it from the
+    client's "how long ago"), so a timeline can place it among the conversation's messages."""
 
     utterance_id: str
     seq: int
@@ -61,11 +63,13 @@ class VoiceUtterance:
     delegation_id: Optional[str] = None
     start_ms: Optional[int] = None
     end_ms: Optional[int] = None
+    spoken_at: Optional[float] = None
 
 
 @dataclass(frozen=True, slots=True)
 class VoiceTranscriptRow:
-    """One stored utterance."""
+    """One stored utterance. ``spoken_at`` is when it began (the first write's, or ``recorded_at`` when the
+    client never said); a re-send never moves it."""
 
     id: int
     session_id: SessionId
@@ -81,6 +85,7 @@ class VoiceTranscriptRow:
     client: Optional[str]
     recorded_at: float
     updated_at: float
+    spoken_at: float
 
     @property
     def answered_by(self) -> str:
@@ -103,6 +108,14 @@ class VoiceTranscriptRepository(Protocol):
     def read(self, session_ids: Sequence[SessionId], *, call_id: Optional[str] = None) -> tuple[VoiceTranscriptRow, ...]:
         """The rows of ``session_ids`` (of one call when ``call_id`` is given), in call order then ``seq``;
         calls are ordered by their first row."""
+        ...
+
+    def page(self, session_ids: Sequence[SessionId], *, limit: int,
+             before: Optional[float] = None) -> tuple[VoiceTranscriptRow, ...]:
+        """A timeline page: the whole calls of ``session_ids`` that began before ``before`` (``spoken_at`` of
+        a call's first utterance; ``None``: from the newest), newest call first, at most ``limit`` calls.
+        Rows come in call order (oldest call first) then ``seq``, like ``read``; a call is never split
+        across pages."""
         ...
 
     def search(self, query: str, *, limit: int, session_ids: Optional[Sequence[SessionId]] = None,

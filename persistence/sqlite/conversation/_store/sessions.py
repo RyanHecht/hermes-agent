@@ -1938,7 +1938,8 @@ def delete_sessions(
 
 _EMPTY_SESSION_WHERE = (
     "message_count = 0 AND ended_at IS NOT NULL AND archived = 0 AND NOT EXISTS ("
-    "SELECT 1 FROM messages WHERE messages.session_id = sessions.id)"
+    "SELECT 1 FROM messages WHERE messages.session_id = sessions.id) AND NOT EXISTS ("
+    "SELECT 1 FROM voice_transcripts v WHERE v.session_id = sessions.id)"
 )
 
 

@@ -1639,6 +1639,9 @@ export const frOverrides = {
         "Taille maximale d'un fichier local que Desktop chargera pour les aperçus et les pièces jointes image, en Mo. La valeur par défaut est 16. Les pièces jointes distantes non-image utilisent une limite distincte de 256 Mo. Une valeur très élevée charge le fichier entier en mémoire et peut figer ou planter l'application.",
       attachmentSizeUnit: 'Mo',
       attachmentSizeLabel: 'Taille maximale de chargement des aperçus / images en mégaoctets',
+      showVoiceOnlyLinesTitle: 'Afficher les lignes vocales seules',
+      showVoiceOnlyLinesDesc:
+        'Affiche ce qu’un appel vocal en direct a dit sans devenir un message : les lignes que seul le modèle vocal a entendues ou prononcées. Les en-têtes d’appel et les résumés parlés restent.',
       desktopReadAloudTitle: 'Lire les réponses à haute voix dans cette app',
       desktopReadAloudDesc:
         "Lit chaque réponse terminée dans Desktop. Même interrupteur que celui du compositeur ; il s'applique à toutes les fenêtres ouvertes, et le désactiver coupe une réponse en pleine phrase. « Lire les réponses à haute voix » ci-dessous concerne la messagerie et la CLI.",
@@ -5146,6 +5149,16 @@ export const frOverrides = {
       loadingSession: 'Chargement de la session',
       showEarlier: 'Afficher les messages précédents',
       showNewer: 'Afficher les messages plus récents',
+      voiceCall: {
+        title: 'Appel vocal',
+        duration: minutes => `${minutes} min`,
+        voiceOnly: 'voix seule',
+        spokenByVoice: 'dit par la voix',
+        spokenSummary: 'résumé parlé',
+        fromVoice: 'depuis la voix',
+        show: 'Afficher les lignes de l’appel vocal',
+        hide: 'Masquer les lignes de l’appel vocal'
+      },
       loadingResponse: 'Hermes charge une réponse',
       loadingLocalModel: model => `Chargement de ${model} en mémoire`,
       processingPrompt: "Traitement de l'invite",

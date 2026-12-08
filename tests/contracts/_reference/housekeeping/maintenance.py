@@ -50,6 +50,7 @@ from .._lease_fence import _lease_rows, lease_guarded
 from .._lineage_intent import continues_compression, direct_lineage_kind, pinned_tail
 from ..backend import InMemoryBackend, register_repository
 from ..conversation import _turn_policy as policy
+from ..conversation.voice_transcripts import has_voice_record
 from ..conversation.transcript_store import _messages_namespace, _Transcript, insert_rows, newest_transcript_timestamp
 from .state_meta import state_meta_table
 
@@ -376,6 +377,7 @@ class InMemoryMaintenance:
                 sid for sid, row in staged.scope.get("sessions", {}).items()
                 if row["source"] == GHOST_SESSION_SOURCE and row["title"] is None and row["ended_at"] is not None and row["started_at"] < cutoff
                 and not (sid in transcripts and transcripts[sid].rows)
+                and not has_voice_record(self._backend, self._scope, sid)
                 and sessions._ledger_idle(staged.authority, sid)
             ]
             sessions._retire_staged(staged.scope, staged.authority, ghosts, media_root)

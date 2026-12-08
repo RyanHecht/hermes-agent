@@ -1268,6 +1268,9 @@ export const en: Translations = {
       voiceShortcutHintTitle: 'Voice recording shortcut',
       voiceShortcutHintDesc:
         'Set the voice recording shortcut in Settings → Keyboard Shortcuts ("Start / stop voice conversation"). The voice.record_key config value only applies to the CLI and TUI.',
+      showVoiceOnlyLinesTitle: 'Show voice-only lines',
+      showVoiceOnlyLinesDesc:
+        'Show what a live voice call said that never became a chat message: lines only the voice model heard or spoke. Call headers and spoken summaries stay.',
       desktopReadAloudTitle: 'Read replies aloud in this app',
       desktopReadAloudDesc:
         'Speak each finished reply in Desktop. Same switch as the composer button; it applies to every open window, and turning it off stops a reply mid-sentence. "Read Responses Aloud" below is for messaging and the CLI.',
@@ -4707,6 +4710,16 @@ export const en: Translations = {
       loadingSession: 'Loading session',
       showEarlier: 'Show earlier messages',
       showNewer: 'Show newer messages',
+      voiceCall: {
+        title: 'Voice call',
+        duration: minutes => `${minutes} min`,
+        voiceOnly: 'voice only',
+        spokenByVoice: 'spoken by voice',
+        spokenSummary: 'spoken summary',
+        fromVoice: 'from voice',
+        show: 'Show voice call lines',
+        hide: 'Hide voice call lines'
+      },
       loadingResponse: 'Hermes is loading a response',
       loadingLocalModel: model => `Loading ${model} into memory`,
       processingPrompt: 'Processing prompt',

@@ -1016,6 +1016,9 @@ export const jaOverrides = {
       voiceShortcutHintTitle: '音声録音ショートカット',
       voiceShortcutHintDesc:
         '「設定 → キーボードショートカット」で音声録音ショートカット（「Start / stop voice conversation」）を設定します。voice.record_key は CLI と TUI 専用です。',
+      showVoiceOnlyLinesTitle: '音声のみの行を表示',
+      showVoiceOnlyLinesDesc:
+        'ライブ音声通話のうち、チャットメッセージにならなかった発話（音声モデルだけが聞いた・話した行）を表示します。通話の見出しと音声での要約は残ります。',
       desktopReadAloudTitle: 'このアプリで応答を読み上げる',
       desktopReadAloudDesc:
         'Desktop で完了した各応答を読み上げます。入力欄のボタンと同じスイッチで、開いているすべてのウィンドウに適用され、オフにすると読み上げ中の応答も止まります。下の「応答を読み上げる」はメッセージングと CLI 用です。'
@@ -3588,6 +3591,16 @@ export const jaOverrides = {
       loadingSession: 'セッションを読み込み中',
       showEarlier: '以前のメッセージを表示',
       showNewer: '新しいメッセージを表示',
+      voiceCall: {
+        title: '音声通話',
+        duration: minutes => `${minutes} 分`,
+        voiceOnly: '音声のみ',
+        spokenByVoice: '音声が発話',
+        spokenSummary: '音声での要約',
+        fromVoice: '音声から',
+        show: '音声通話の行を表示',
+        hide: '音声通話の行を隠す'
+      },
       loadingResponse: 'Hermes が応答を読み込み中',
       resumeWhenBackgroundDone: count =>
         count === 1

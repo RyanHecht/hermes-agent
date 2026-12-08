@@ -33,7 +33,7 @@ import { normalizeProfileKey } from '@/store/profile'
 import { repoDiscoveryPolicyFromConfig, repoDiscoveryPolicySignature, scanAndRecordRepos } from '@/store/projects'
 import { $settingsRequestProfile } from '@/store/settings-scope'
 import { usePortalShell } from '@/store/shell-variant'
-import { $autoSpeakReplies, setAutoSpeakReplies } from '@/store/voice-prefs'
+import { $autoSpeakReplies, $showVoiceOnlyLines, setAutoSpeakReplies, setShowVoiceOnlyLines } from '@/store/voice-prefs'
 import type { ConfigFieldSchema, HermesConfigRecord } from '@/types/hermes'
 
 import { useAgentSettingsEditorCopy } from '../agent-settings/settings-copy'
@@ -276,6 +276,7 @@ function ConfigSettingsInner({
   const queryClient = useQueryClient()
 
   const desktopReadAloud = useStore($autoSpeakReplies)
+  const showVoiceOnlyLines = useStore($showVoiceOnlyLines)
 
   const {
     data: schemaResponse,
@@ -825,6 +826,13 @@ function ConfigSettingsInner({
             description={c.desktopReadAloudDesc}
             label={c.desktopReadAloudTitle}
             onChange={on => void setAutoSpeakReplies(on)}
+          />
+          {/* What a live voice call said that never became a chat row (thread/voice-call-lines.tsx). */}
+          <ToggleRow
+            checked={showVoiceOnlyLines}
+            description={c.showVoiceOnlyLinesDesc}
+            label={c.showVoiceOnlyLinesTitle}
+            onChange={setShowVoiceOnlyLines}
           />
           <ListRow description={c.voiceShortcutHintDesc} title={c.voiceShortcutHintTitle} />
         </SettingsCard>

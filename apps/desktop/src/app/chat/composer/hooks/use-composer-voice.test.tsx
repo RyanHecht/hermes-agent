@@ -4,6 +4,7 @@ import type * as Nanostores from 'nanostores'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { TranscriptVerdict } from '@/lib/voice-live-transcript'
+import { $ensureChatSession, $voiceCalls, resetVoiceTimelineForTests } from '@/store/voice-timeline'
 
 import { useComposerVoice } from './use-composer-voice'
 import type * as LiveConversation from './use-voice-live-conversation'
@@ -203,11 +204,14 @@ describe('useComposerVoice live call record', () => {
     cleanup()
     vi.clearAllMocks()
     mocks.gateway = null
+    resetVoiceTimelineForTests()
   })
 
   const utterances: VoiceUtteranceWire[] = [{ id: 'u1', seq: 1, speaker: 'user', text: 'hello' }]
 
-  function mount(sessionId: null | string) {
+  function mount(sessionId: null | string, ensureSession?: () => Promise<null | string>) {
+    $ensureChatSession.set(ensureSession ?? null)
+
     return renderHook(
       ({ sessionId }) =>
         useComposerVoice({
@@ -267,6 +271,34 @@ describe('useComposerVoice live call record', () => {
       'voice.transcript.record',
       expect.objectContaining({ session_id: 'runtime-2' })
     )
+  })
+
+  it("creates a new chat's session for a call's first words, records there, and shows them at once", async () => {
+    mocks.gateway = { request: vi.fn() }
+    const ensure = vi.fn(async () => 'runtime-new')
+    mount(null, ensure)
+
+    await expect(mocks.recordTranscript?.('sess_live_1', utterances)).resolves.toBe('stored')
+    expect(ensure).toHaveBeenCalledTimes(1)
+    expect(mocks.requestForOwnedSession).toHaveBeenLastCalledWith(
+      'runtime-new',
+      expect.any(Function),
+      'voice.transcript.record',
+      expect.objectContaining({ session_id: 'runtime-new' })
+    )
+    expect($voiceCalls.get()['runtime-new']?.[0]?.utterances.map(line => line.text)).toEqual(['hello'])
+
+    // The call stays pinned to that chat: no second session for its later words.
+    await mocks.recordTranscript?.('sess_live_1', utterances)
+    expect(ensure).toHaveBeenCalledTimes(1)
+  })
+
+  it('still waits when no session can be made', async () => {
+    mocks.gateway = { request: vi.fn() }
+    mount(null, async () => null)
+
+    await expect(mocks.recordTranscript?.('sess_live_1', utterances)).resolves.toBe('deferred')
+    expect(mocks.requestForOwnedSession).not.toHaveBeenCalled()
   })
 
   it('stops when the profile keeps no voice record', async () => {

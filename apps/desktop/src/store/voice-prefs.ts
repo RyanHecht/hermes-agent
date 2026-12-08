@@ -36,6 +36,16 @@ if (typeof window !== 'undefined') {
   })
 }
 
+// Lines of a live voice call that only the voice model heard or said, shown in the thread
+// (store/voice-timeline.ts). Off keeps the call headers, the spoken summaries and the "from voice" marks.
+const SHOW_VOICE_ONLY_KEY = 'hermes.desktop.showVoiceOnlyLines'
+export const $showVoiceOnlyLines = atom<boolean>(storedBoolean(SHOW_VOICE_ONLY_KEY, true))
+
+export function setShowVoiceOnlyLines(show: boolean): void {
+  persistBoolean(SHOW_VOICE_ONLY_KEY, show)
+  $showVoiceOnlyLines.set(show)
+}
+
 // Backend default for `voice.stop_phrases` (DEFAULT_VOICE_STOP_PHRASES in
 // speech/voice_mode_transcript.py), used until `/api/config/defaults` answers.
 const BACKEND_DEFAULT_STOP_PHRASES: readonly string[] = ['stop']

@@ -5235,12 +5235,43 @@ export interface VoiceUtteranceWire {
   delegation_id?: string | null
   start_ms?: number | null
   end_ms?: number | null
+  ago_ms?: number | null
 }
 export type VoiceSpeakerWire = 'user' | 'assistant'
 /** ``stored`` false: the profile keeps no voice record (``voice.store_live_transcript: false``); nothing was written and the client may stop sending for this call. */
 export interface VoiceTranscriptRecordResult {
   stored: boolean
   written: number
+}
+/** A page of the session's recorded calls, newest first: ``limit`` whole calls; ``before`` is a previous page's ``next_before``. */
+export interface VoiceTranscriptListParams {
+  session_id: string
+  profile?: string | null
+  limit?: number
+  before?: number | null
+}
+/** ``calls`` oldest first within the page; ``next_before`` null when no older call exists. */
+export interface VoiceTranscriptListResult {
+  calls: VoiceTranscriptListedCall[]
+  next_before: number | null
+}
+/** ``began_at`` / ``ended_at``: when its first and last line began (epoch seconds, owner clock). */
+export interface VoiceTranscriptListedCall {
+  call_id: string
+  surface: string
+  client?: string | null
+  began_at: number
+  ended_at: number
+  utterances: VoiceTranscriptListedUtterance[]
+}
+/** ``delegation_id`` set: this line became (user) or relayed (assistant) a Hermes turn, which the chat already shows. Absent: the voice model heard or said it alone. ``spoken_at``: epoch seconds, owner clock. */
+export interface VoiceTranscriptListedUtterance {
+  id: string
+  seq: number
+  speaker: VoiceSpeakerWire
+  text: string
+  spoken_at: number
+  delegation_id?: string | null
 }
 export interface SessionDetachParams {
   session_id: string
@@ -7656,6 +7687,8 @@ export interface CanonicalRpcMethods {
   'session.worktrees': { params: CanonicalSessionParams; result: SessionWorktreesResult }
   /** Ink ``!cmd`` / ``{!cmd}`` on the shared owner: one safe command for a local session, in its frozen launch cwd (``gateway/session_shell.py``). */
   'shell.exec': { params: CanonicalShellExecParams; result: ShellExecResult }
+  /** Read a session's recorded live voice calls back for a timeline (display only: never the model context). Readable wherever session.transcript is, across the compression lineage (gateway/session_voice_transcript.py). */
+  'voice.transcript.list': { params: VoiceTranscriptListParams; result: VoiceTranscriptListResult }
   /** Record finished utterances of a live voice call beside the session: never the transcript, the model context or the prompt cache; searchable by session_search. Owner-only (gateway/session_voice_transcript.py). */
   'voice.transcript.record': { params: VoiceTranscriptRecordParams; result: VoiceTranscriptRecordResult }
   /** Adopt a registered execution after verifying the live producer claim. */
@@ -7723,6 +7756,7 @@ export const CANONICAL_RPC_METHODS = [
   'session.transcript',
   'session.worktrees',
   'shell.exec',
+  'voice.transcript.list',
   'voice.transcript.record',
   'worker.adopt',
   'worker.persist',

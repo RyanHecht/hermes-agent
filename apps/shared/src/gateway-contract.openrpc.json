@@ -52021,6 +52021,179 @@
         "title": "VoiceToggleResult",
         "type": "object"
       },
+      "VoiceTranscriptListParams": {
+        "additionalProperties": false,
+        "description": "A page of the session's recorded calls, newest first: ``limit`` whole calls; ``before`` is a previous\npage's ``next_before``.",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "VoiceTranscriptListParams",
+        "type": "object"
+      },
+      "VoiceTranscriptListResult": {
+        "additionalProperties": false,
+        "description": "``calls`` oldest first within the page; ``next_before`` null when no older call exists.",
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceTranscriptListedCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "calls",
+          "next_before"
+        ],
+        "title": "VoiceTranscriptListResult",
+        "type": "object"
+      },
+      "VoiceTranscriptListedCall": {
+        "additionalProperties": false,
+        "description": "``began_at`` / ``ended_at``: when its first and last line began (epoch seconds, owner clock).",
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client"
+          },
+          "began_at": {
+            "title": "Began At",
+            "type": "number"
+          },
+          "ended_at": {
+            "title": "Ended At",
+            "type": "number"
+          },
+          "utterances": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceTranscriptListedUtterance"
+            },
+            "title": "Utterances",
+            "type": "array"
+          }
+        },
+        "required": [
+          "call_id",
+          "surface",
+          "began_at",
+          "ended_at",
+          "utterances"
+        ],
+        "title": "VoiceTranscriptListedCall",
+        "type": "object"
+      },
+      "VoiceTranscriptListedUtterance": {
+        "additionalProperties": false,
+        "description": "``delegation_id`` set: this line became (user) or relayed (assistant) a Hermes turn, which the chat\nalready shows. Absent: the voice model heard or said it alone. ``spoken_at``: epoch seconds, owner clock.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "speaker": {
+            "$ref": "#/components/schemas/VoiceSpeakerWire"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "spoken_at": {
+            "title": "Spoken At",
+            "type": "number"
+          },
+          "delegation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delegation Id"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "speaker",
+          "text",
+          "spoken_at"
+        ],
+        "title": "VoiceTranscriptListedUtterance",
+        "type": "object"
+      },
       "VoiceTranscriptPayload": {
         "additionalProperties": false,
         "description": "``methods_voice._vr_transcript`` / ``_deliver_fd_transcript`` / typed stop phrase in methods_prompt.",
@@ -52245,6 +52418,20 @@
             ],
             "default": null,
             "title": "End Ms"
+          },
+          "ago_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How long before this request the utterance began: the owner turns it into a time on its own clock (the timeline's place for it). Absent: when the owner first stored it.",
+            "title": "Ago Ms"
           }
         },
         "required": [
@@ -54251,6 +54438,24 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ShellExecResult"
+        }
+      }
+    },
+    {
+      "name": "voice.transcript.list",
+      "summary": "Read a session's recorded live voice calls back for a timeline (display only: never the model context). Readable wherever session.transcript is, across the compression lineage (gateway/session_voice_transcript.py).",
+      "params": [
+        {
+          "name": "params",
+          "schema": {
+            "$ref": "#/components/schemas/VoiceTranscriptListParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/VoiceTranscriptListResult"
         }
       }
     },

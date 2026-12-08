@@ -1062,6 +1062,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       attachmentSizeLabel: string
       voiceShortcutHintTitle: string
       voiceShortcutHintDesc: string
+      showVoiceOnlyLinesTitle: string
+      showVoiceOnlyLinesDesc: string
       desktopReadAloudTitle: string
       desktopReadAloudDesc: string
       showOptions: string
@@ -4119,6 +4121,16 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       loadingSession: string
       showEarlier: string
       showNewer: string
+      voiceCall: {
+        title: string
+        duration: (minutes: number) => string
+        voiceOnly: string
+        spokenByVoice: string
+        spokenSummary: string
+        fromVoice: string
+        show: string
+        hide: string
+      }
       loadingResponse: string
       loadingLocalModel: (model: string) => string
       processingPrompt: string

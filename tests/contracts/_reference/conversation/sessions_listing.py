@@ -52,6 +52,7 @@ from session_rules.legacy_local import same_owner
 
 from .._authority import authority_state
 from .sessions_titles_config import ascii_lower
+from .voice_transcripts import has_voice_record
 
 _PREVIEW_MAX_CHARS = 60
 # The store's reset boundaries: a child riding its parent's routing key after one is a legacy reset child.
@@ -467,7 +468,8 @@ class SessionListingMixin:
             row
             for sid, row in self._table(scope).items()
             # A launch stub has neither messages nor an admission.
-            if not (skip_launch_stubs and self._counter(scope, sid) == 0 and sid not in admitted)
+            if not (skip_launch_stubs and self._counter(scope, sid) == 0 and sid not in admitted
+                    and not has_voice_record(self._backend, scope, sid))
             and (not sources or _source_matches(row, sources, local_created_sources))
             and (not workspace_key or _in_workspace(row, workspace_key))
         ]

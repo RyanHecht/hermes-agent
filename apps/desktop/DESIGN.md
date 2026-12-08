@@ -1999,6 +1999,13 @@ ink beside the brand pixel.
 - Bordered surfaces in the transcript (tables, fences, callouts, attachments)
   use `--ui-stroke-tertiary`. Not `border-border` — that's the app-wide
   default and reads too hot against the thread.
+- **Live voice call lines** (`components/assistant-ui/thread/voice-call-lines.tsx`) are display-only,
+  never chat rows: what only the voice model heard or said sits between turns as small muted text with a
+  dashed `--ui-stroke-tertiary` hairline and an `outline` `Badge` ("voice only" / "spoken by voice" /
+  "spoken summary"). Each call has one header ("Voice call · N min") that shows/hides its lines, a
+  `--composer-control-size` target; only the newest call is open by default. A delegated request is not
+  repeated: its user bubble carries a `muted` "from voice" `Badge`. Settings → Voice → Show voice-only
+  lines hides the voice-only lines and keeps headers, summaries and marks.
 - Interactive directive chips in the composer expose their action on hover.
   The action stays visible for a 500ms grace period while the pointer crosses
   from the chip to the floating pill; leaving both dismisses it.

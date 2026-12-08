@@ -8,20 +8,25 @@ with the delegation it became or relayed); the owner writes it to the store's vo
 chat display and the prompt cache are untouched and only recall and review read it.
 
 The profile decides whether it keeps the record (``voice.store_live_transcript``, default on); off,
-the call answers ``stored: false`` and writes nothing. Text passes the same secret redaction as logs
+the call answers ``stored: false`` and writes nothing. ``voice.transcript.list`` reads the record back
+for a client's timeline (display only). Text passes the same secret redaction as logs
 and tool output when ``security.redact_secrets`` is on: a voice transcript is derived text, not words
 the user typed.
 """
 from __future__ import annotations
 
+import asyncio
+import time
 from functools import partial
 from pathlib import Path
 
 from gateway.session_busy_controls import authorize
+from gateway.session_persistence import authority_persistence
+from gateway.session_stored_reads import _readable_target
 from persistence.core.errors import AuthorityRefusal
 
 _FIELDS = frozenset({'session_id', 'profile', 'call_id', 'surface', 'utterances'})
-_UTTERANCE_FIELDS = frozenset({'id', 'seq', 'speaker', 'text', 'delegation_id', 'start_ms', 'end_ms'})
+_UTTERANCE_FIELDS = frozenset({'id', 'seq', 'speaker', 'text', 'delegation_id', 'start_ms', 'end_ms', 'ago_ms'})
 _MAX_UTTERANCES = 200
 _MAX_TEXT = 8000
 
@@ -42,7 +47,7 @@ def _utterance_problem(item) -> bool:
             or item.get('speaker') not in {'user', 'assistant'}
             or not isinstance(item.get('text'), str) or len(item['text']) > _MAX_TEXT
             or not _bounded_str(item.get('delegation_id'), 256, optional=True)
-            or not (_ms(item.get('start_ms')) and _ms(item.get('end_ms'))))
+            or not (_ms(item.get('start_ms')) and _ms(item.get('end_ms')) and _ms(item.get('ago_ms'))))
 
 
 def _parse(params):
@@ -61,15 +66,22 @@ def _store_enabled() -> bool:
     return not isinstance(voice, dict) or voice.get('store_live_transcript', True) is not False
 
 
-def _utterances(items, redact):
+def _spoken_at(received_at, ago_ms):
+    """When the utterance began, on this owner's clock: the client says how long before it sent the
+    batch (``ago_ms``), never its own wall time, so a phone's clock skew cannot misplace it."""
+    return None if ago_ms is None else received_at - ago_ms / 1000
+
+
+def _utterances(items, redact, received_at):
     from persistence.conversation.voice_transcripts import VoiceSpeaker, VoiceUtterance
     return [VoiceUtterance(
         utterance_id=item['id'], seq=item['seq'], speaker=VoiceSpeaker(item['speaker']), text=redact(item['text']),
-        delegation_id=item.get('delegation_id'), start_ms=item.get('start_ms'), end_ms=item.get('end_ms'))
+        delegation_id=item.get('delegation_id'), start_ms=item.get('start_ms'), end_ms=item.get('end_ms'),
+        spoken_at=_spoken_at(received_at, item.get('ago_ms')))
         for item in items if item['text'].strip()]
 
 
-def _write(home, store, target, call, items):
+def _write(home, store, target, call, items, received_at):
     """Rows written, or ``None`` when the profile keeps no voice record. Off the owner loop: the config
     read, the redaction and the store write all run in the worker, under the served profile's scope (its
     config and its redaction policy, never the launch profile's)."""
@@ -78,7 +90,7 @@ def _write(home, store, target, call, items):
     with _profile_runtime_scope(home):
         if not _store_enabled():
             return None
-        utterances = _utterances(items, redact_sensitive_text)
+        utterances = _utterances(items, redact_sensitive_text, received_at)
     return store.voice_transcripts.record(target, call, utterances) if utterances else 0
 
 
@@ -89,7 +101,6 @@ async def record(connection, ref, params):
         raise AuthorityRefusal('not_found')
     authorize(connection, ref, params, 'session:submit')
     from gateway.session_ancillary import physical_target
-    from gateway.session_persistence import authority_persistence
     from gateway.session_runtime_workers import tracked_write
     from persistence.conversation.voice_transcripts import VoiceCall
     client = connection.client
@@ -98,9 +109,57 @@ async def record(connection, ref, params):
     # and the store finds an utterance first written before the move in the target's ancestry.
     target = physical_target(authority, ref)
     written = await tracked_write(authority, partial(
-        _write, Path(authority.profile_id), authority_persistence(authority), target, call, items))
+        _write, Path(authority.profile_id), authority_persistence(authority), target, call, items, time.time()))
     return {'stored': written is not None, 'written': written or 0}
 
 
+_LIST_FIELDS = frozenset({'session_id', 'profile', 'limit', 'before'})
+_MAX_LIST_CALLS = 50
+
+
+def _list_params(params):
+    limit, before = params.get('limit', 20), params.get('before')
+    if (set(params) - _LIST_FIELDS or not isinstance(params.get('session_id'), str) or not params['session_id']
+            or type(limit) is not int or not 1 <= limit <= _MAX_LIST_CALLS
+            or not (before is None or (type(before) in (int, float) and before >= 0))):
+        raise AuthorityRefusal('invalid_params')
+    return limit, before
+
+
+def _call(rows):
+    first = rows[0]
+    return {
+        'call_id': first.call_id, 'surface': first.surface, **({'client': first.client} if first.client else {}),
+        'began_at': min(row.spoken_at for row in rows), 'ended_at': max(row.spoken_at for row in rows),
+        'utterances': [{
+            'id': row.utterance_id, 'seq': row.seq, 'speaker': row.speaker.value, 'text': row.text,
+            'spoken_at': row.spoken_at, **({'delegation_id': row.delegation_id} if row.delegation_id else {}),
+        } for row in rows]}
+
+
+def _page(store, target, limit, before):
+    """One more call than asked tells whether an older page exists; it is dropped from this one."""
+    rows = store.voice_transcripts.page(store.lineage.resume_lineage_ids(target), limit=limit + 1, before=before)
+    calls: dict[str, list] = {}
+    for row in rows:
+        calls.setdefault(row.call_id, []).append(row)
+    listed = [_call(call) for call in calls.values()]
+    more = len(listed) > limit
+    listed = listed[-limit:]
+    return {'calls': listed, 'next_before': listed[0]['began_at'] if more else None}
+
+
+async def list_calls(connection, ref, params):
+    """``voice.transcript.list``: the session's recorded calls for a timeline, newest page first, each call
+    whole and in order. A display read: nothing here reaches the model, the transcript or the prompt
+    cache. Readable wherever ``session.transcript`` is (an ended chat included), across the
+    conversation's compression lineage."""
+    limit, before = _list_params(params)
+    target = _readable_target(connection, ref, params)
+    authority = connection.authority
+    return await asyncio.to_thread(lambda: _page(authority_persistence(authority), target, limit, before))
+
+
 def handlers(connection):
-    return {'voice.transcript.record': partial(record, connection)}
+    return {'voice.transcript.record': partial(record, connection),
+            'voice.transcript.list': partial(list_calls, connection)}

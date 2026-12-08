@@ -130,3 +130,55 @@ def test_rows_go_with_their_session(backend, scope_a):
     # CONTRACT: deleting the session deletes its voice record.
     assert store.voice_transcripts.read([sid]) == ()
     assert store.voice_transcripts.search("forget", limit=5) == ()
+
+
+def test_an_utterance_keeps_when_it_was_said_across_re_sends(backend, scope_a):
+    store = backend.open(scope_a)
+    sid = _create(store, "S")
+    store.voice_transcripts.record(sid, CALL, [_said("u1", 1, USER, "hello", spoken_at=1000.0),
+                                               _said("a1", 2, ASSISTANT, "hi")])
+    store.voice_transcripts.record(sid, CALL, [_said("u1", 1, USER, "hello there", spoken_at=5000.0)])
+    by_id = {r.utterance_id: r for r in store.voice_transcripts.read([sid])}
+    # CONTRACT: the first write's time stands (a re-send never moves a line); without one it is when
+    # the store first kept it.
+    assert by_id["u1"].spoken_at == 1000.0
+    assert by_id["a1"].spoken_at == by_id["a1"].recorded_at
+
+
+def test_a_timeline_page_is_whole_calls_newest_first(backend, scope_a):
+    store = backend.open(scope_a)
+    parent = _create(store, "P")
+    calls = [VoiceCall(f"call_{n}", "voice-live") for n in range(3)]
+    for n, call in enumerate(calls):
+        store.voice_transcripts.record(parent, call, [
+            _said("u1", 1, USER, f"call {n} asks", spoken_at=100.0 * (n + 1)),
+            _said("a1", 2, ASSISTANT, f"call {n} answers", spoken_at=100.0 * (n + 1) + 5)])
+    store.sessions.end(parent, END_REASON_COMPRESSION)
+    child = _create(store, "C", parent_session_id=parent)
+    store.voice_transcripts.record(child, calls[2], [_said("u2", 3, USER, "call 2, after compaction", spoken_at=310.0)])
+    page = store.voice_transcripts.page([parent, child], limit=2)
+    # CONTRACT: the newest `limit` calls, oldest of them first, each whole (across a compaction) and in seq order.
+    assert [(r.call_id, r.utterance_id) for r in page] == [
+        ("call_1", "u1"), ("call_1", "a1"), ("call_2", "u1"), ("call_2", "a1"), ("call_2", "u2")]
+    # CONTRACT: `before` (a call's first line) pages to strictly older calls.
+    assert [r.call_id for r in store.voice_transcripts.page([parent, child], limit=2, before=200.0)] == [
+        "call_0", "call_0"]
+    assert store.voice_transcripts.page([parent, child], limit=2, before=100.0) == ()
+    assert store.voice_transcripts.page([], limit=2) == ()
+
+
+def test_a_chat_holding_only_a_voice_call_is_a_conversation_not_an_empty_row(backend, scope_a):
+    store = backend.open(scope_a)
+    voiced, empty = _create(store, "V"), _create(store, "E")
+    store.voice_transcripts.record(voiced, CALL, [_said("u1", 1, USER, "what's the weather"),
+                                                  _said("a1", 2, ASSISTANT, "Sunny, 20 degrees.")])
+    for sid in (voiced, empty):
+        store.sessions.end(sid, "user_exit")
+    # CONTRACT: a call the voice answered alone (no delegation, so no message) keeps its chat listed and
+    # spared by the empty-row sweeps, which would otherwise delete the record with it.
+    assert not store.sessions.is_empty_candidate(voiced)
+    assert store.sessions.is_empty_candidate(empty)
+    listed = {entry.session.session_id for entry in store.sessions.search_sessions(skip_launch_stubs=True)}
+    assert voiced in listed and empty not in listed
+    assert store.sessions.delete_empty(media_root="/contract-media") == (empty,)
+    assert [r.utterance_id for r in store.voice_transcripts.read([voiced])] == ["u1", "a1"]

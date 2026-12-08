@@ -26,6 +26,7 @@ import { requestForOwnedSession } from '@/store/session-states'
 import { $voiceLiveStatus, refreshVoiceLiveStatus, selectedVoiceChatMode } from '@/store/voice-live'
 import { $autoSpeakReplies, $voiceStopPhrase, setAutoSpeakReplies } from '@/store/voice-prefs'
 import { retainVoiceStreamPaint } from '@/store/voice-stream-paint'
+import { $ensureChatSession, noteLiveUtterances } from '@/store/voice-timeline'
 import { resumeWakeAfterVoice } from '@/store/wake-word'
 
 import { pinFloatingComposerCapture } from '../floating-target'
@@ -207,16 +208,20 @@ export function useComposerVoice({
   // composer moves on, so a re-sent utterance updates its row instead of landing in another chat.
   const transcriptSessionRef = useRef<null | { callId: string; sessionId: string }>(null)
 
-  /** GPT-Live: finished utterances of the call, kept beside this chat's session. A new chat has no
-   *  session until its first delegation creates one; until then the call's words wait. */
+  /** GPT-Live: finished utterances of the call, kept beside this chat's session. A new chat gets its
+   *  session when the call first has words to keep (so a call that never delegates is not lost, and
+   *  one that says nothing creates no chat); where none can be made (no handler) the words wait for
+   *  the first delegation's. Each stored batch shows in the thread at once. */
   const recordLiveTranscript = async (callId: string, utterances: VoiceUtteranceWire[]): Promise<TranscriptVerdict> => {
     const pinned = transcriptSessionRef.current
-    const target = pinned?.callId === callId ? pinned.sessionId : sessionId
+    const target = pinned?.callId === callId ? pinned.sessionId : (sessionId ?? (await $ensureChatSession.get()?.()))
     const gateway = $gateway.get()
 
     if (!target || !gateway) {
       return 'deferred'
     }
+
+    const sentAt = Date.now()
 
     const result = await requestForOwnedSession<VoiceTranscriptRecordResult>(
       target,
@@ -227,7 +232,13 @@ export function useComposerVoice({
 
     transcriptSessionRef.current = { callId, sessionId: target }
 
-    return result?.stored === false ? 'off' : 'stored'
+    if (result?.stored === false) {
+      return 'off'
+    }
+
+    noteLiveUtterances(target, callId, utterances, sentAt)
+
+    return 'stored'
   }
 
   /** Recent text turns of this chat, as GPT-Live startup history. */

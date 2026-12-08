@@ -17,7 +17,13 @@ from persistence.conversation.voice_transcripts import VoiceCall, VoiceTranscrip
 
 from ..backend import InMemoryBackend, register_repository
 
-__all__ = ["InMemoryVoiceTranscriptRepository"]
+__all__ = ["InMemoryVoiceTranscriptRepository", "has_voice_record"]
+
+
+def has_voice_record(backend: Any, scope: Any, session_id: str) -> bool:
+    """A session holding a recorded voice call is a conversation, not an empty row (the SQLite sweeps'
+    and launch-stub filter's ``EXISTS (... voice_transcripts ...)``)."""
+    return any(row.session_id == session_id for row in backend.scope_store(scope).get("voice_transcripts", ()))
 
 _TOKEN_RE = re.compile(r'"[^"]*"|\S+')
 
@@ -82,7 +88,8 @@ class InMemoryVoiceTranscriptRepository:
                     id=max((row.id for row in rows), default=0) + 1, session_id=session_id,
                     call_id=call.call_id, utterance_id=item.utterance_id, seq=item.seq, speaker=item.speaker,
                     text=item.text, delegation_id=item.delegation_id, start_ms=item.start_ms, end_ms=item.end_ms,
-                    surface=call.surface, client=call.client, recorded_at=now, updated_at=now))
+                    surface=call.surface, client=call.client, recorded_at=now, updated_at=now,
+                    spoken_at=item.spoken_at if item.spoken_at is not None else now))
                 written += 1
                 continue
             old = rows[index]
@@ -104,6 +111,20 @@ class InMemoryVoiceTranscriptRepository:
             first.setdefault(row.call_id, row.id)
         picked = [row for row in rows if call_id is None or row.call_id == call_id]
         return tuple(sorted(picked, key=lambda r: (first[r.call_id], r.seq, r.id)))
+
+    def page(self, session_ids: Sequence[SessionId], *, limit: int,
+             before: Optional[float] = None) -> tuple[VoiceTranscriptRow, ...]:
+        if limit <= 0:
+            return ()
+        wanted = set(session_ids)
+        rows = [row for row in self._rows() if row.session_id in wanted]
+        began: dict[str, float] = {}
+        for row in rows:
+            began[row.call_id] = min(began.get(row.call_id, row.spoken_at), row.spoken_at)
+        calls = sorted((call for call, at in began.items() if before is None or at < before),
+                       key=lambda call: began[call], reverse=True)[:limit]
+        picked = [row for row in rows if row.call_id in set(calls)]
+        return tuple(sorted(picked, key=lambda r: (began[r.call_id], r.call_id, r.seq, r.id)))
 
     def search(self, query: str, *, limit: int, session_ids: Optional[Sequence[SessionId]] = None,
                after_ts: Optional[float] = None, before_ts: Optional[float] = None) -> tuple[VoiceTranscriptRow, ...]:

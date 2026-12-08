@@ -166,6 +166,7 @@ import {
 } from './pending-project-create'
 import { reconcilePersistedLiveTurn } from './persisted-live-turn'
 import { provisionalTranscriptPaint, transcriptRestScope } from './provisional-transcript'
+import { usePublishEnsureChatSession } from './publish-ensure-session'
 import { rememberedOwnerForResume } from './remembered-owner'
 import { restorePendingApproval } from './restore-pending-approval'
 import {
@@ -744,6 +745,8 @@ export function useSessionActions({
       updateSessionState
     ]
   )
+
+  usePublishEnsureChatSession(activeSessionIdRef, createBackendSessionForSend)
 
   const submitTextToNewSession = useCallback(
     async (text: string, owner?: string): Promise<{ runtimeSessionId: string; sessionId: string }> => {

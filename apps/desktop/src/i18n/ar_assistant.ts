@@ -36,6 +36,16 @@ export const arAssistant = {
       loadingSession: 'جار تحميل الجلسة...',
       showEarlier: 'عرض الرسائل الأقدم',
       showNewer: 'عرض الرسائل الأحدث',
+      voiceCall: {
+        title: 'مكالمة صوتية',
+        duration: minutes => `${minutes} د`,
+        voiceOnly: 'صوت فقط',
+        spokenByVoice: 'نطقه الصوت',
+        spokenSummary: 'ملخص منطوق',
+        fromVoice: 'من الصوت',
+        show: 'إظهار أسطر المكالمة الصوتية',
+        hide: 'إخفاء أسطر المكالمة الصوتية'
+      },
       loadingResponse: 'جار تحميل الرد...',
       resumeWhenBackgroundDone: count =>
         count === 1 ? 'سيُستأنف عند انتهاء المهمة الخلفية' : `سيُستأنف عند انتهاء ${count} مهام خلفية`,

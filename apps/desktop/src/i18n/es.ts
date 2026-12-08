@@ -1634,6 +1634,9 @@ export const esOverrides = {
         'Tamaño máximo de archivo local que el escritorio cargará para vistas previas y adjuntos de imagen, en MB. El valor por defecto es 16. Los adjuntos remotos no-imagen usan un límite separado de 256 MB. Un valor muy alto carga el archivo completo en memoria y puede congelar o bloquear la app.',
       attachmentSizeUnit: 'MB',
       attachmentSizeLabel: 'Tamaño máximo de vista previa / carga de imagen en megabytes',
+      showVoiceOnlyLinesTitle: 'Mostrar líneas solo de voz',
+      showVoiceOnlyLinesDesc:
+        'Muestra lo que se dijo en una llamada de voz en directo y nunca llegó a ser un mensaje: líneas que solo el modelo de voz oyó o dijo. Los encabezados de llamada y los resúmenes hablados se mantienen.',
       desktopReadAloudTitle: 'Leer respuestas en voz alta en esta app',
       desktopReadAloudDesc:
         'Lee cada respuesta terminada en Desktop. Es el mismo interruptor que el del compositor; se aplica a todas las ventanas abiertas, y al apagarlo se detiene una respuesta a mitad de frase. «Leer respuestas en voz alta» abajo es para mensajería y la CLI.',
@@ -5120,6 +5123,16 @@ export const esOverrides = {
       loadingSession: 'Cargando sesión',
       showEarlier: 'Mostrar mensajes anteriores',
       showNewer: 'Mostrar mensajes más recientes',
+      voiceCall: {
+        title: 'Llamada de voz',
+        duration: minutes => `${minutes} min`,
+        voiceOnly: 'solo voz',
+        spokenByVoice: 'dicho por la voz',
+        spokenSummary: 'resumen hablado',
+        fromVoice: 'desde la voz',
+        show: 'Mostrar las líneas de la llamada de voz',
+        hide: 'Ocultar las líneas de la llamada de voz'
+      },
       loadingResponse: 'Hermes está cargando una respuesta',
       loadingLocalModel: (model: string) => `Cargando ${model} en memoria`,
       processingPrompt: 'Procesando el prompt',

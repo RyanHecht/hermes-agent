@@ -405,6 +405,9 @@ class VoiceUtteranceWire(Params):
     delegation_id: str | None = Field(default=None, max_length=256)
     start_ms: int | None = Field(default=None, ge=0)
     end_ms: int | None = Field(default=None, ge=0)
+    ago_ms: int | None = Field(default=None, ge=0, description=(
+        "How long before this request the utterance began: the owner turns it into a time on its own clock "
+        "(the timeline's place for it). Absent: when the owner first stored it."))
 
 
 class VoiceTranscriptRecordParams(Params):
@@ -429,6 +432,52 @@ class VoiceTranscriptRecordResult(Result):
 canonical_method("voice.transcript.record", params=VoiceTranscriptRecordParams, result=VoiceTranscriptRecordResult,
                  doc="Record finished utterances of a live voice call beside the session: never the transcript, the "
                      "model context or the prompt cache; searchable by session_search. Owner-only "
+                     "(gateway/session_voice_transcript.py).")
+
+
+class VoiceTranscriptListParams(Params):
+    """A page of the session's recorded calls, newest first: ``limit`` whole calls; ``before`` is a previous
+    page's ``next_before``."""
+
+    session_id: str
+    profile: str | None = None
+    limit: int = Field(default=20, ge=1, le=50)
+    before: float | None = Field(default=None, ge=0)
+
+
+class VoiceTranscriptListedUtterance(Result):
+    """``delegation_id`` set: this line became (user) or relayed (assistant) a Hermes turn, which the chat
+    already shows. Absent: the voice model heard or said it alone. ``spoken_at``: epoch seconds, owner clock."""
+
+    id: str
+    seq: int
+    speaker: VoiceSpeakerWire
+    text: str
+    spoken_at: float
+    delegation_id: str | None = None
+
+
+class VoiceTranscriptListedCall(Result):
+    """``began_at`` / ``ended_at``: when its first and last line began (epoch seconds, owner clock)."""
+
+    call_id: str
+    surface: str
+    client: str | None = None
+    began_at: float
+    ended_at: float
+    utterances: list[VoiceTranscriptListedUtterance]
+
+
+class VoiceTranscriptListResult(Result):
+    """``calls`` oldest first within the page; ``next_before`` null when no older call exists."""
+
+    calls: list[VoiceTranscriptListedCall]
+    next_before: float | None
+
+
+canonical_method("voice.transcript.list", params=VoiceTranscriptListParams, result=VoiceTranscriptListResult,
+                 doc="Read a session's recorded live voice calls back for a timeline (display only: never the "
+                     "model context). Readable wherever session.transcript is, across the compression lineage "
                      "(gateway/session_voice_transcript.py).")
 
 

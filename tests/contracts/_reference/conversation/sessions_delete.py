@@ -31,6 +31,7 @@ from .._lease_fence import lease_guarded
 from .._lineage_intent import pinned_tail
 from ..housekeeping.state_meta import state_meta_table
 from .sessions_titles_config import ascii_lower
+from .voice_transcripts import has_voice_record
 
 
 def _retire_media(meta: dict[str, Any], row: Mapping[str, Any], media_root: Optional[str]) -> None:
@@ -283,6 +284,7 @@ class SessionDeleteMixin:
             row is not None
             and row["title"] is None
             and self._message_count(scope, row) == 0
+            and not has_voice_record(self._backend, scope, session_id)
             and not any(other["parent_session_id"] == session_id for other in table.values())
         )
 
@@ -300,8 +302,9 @@ class SessionDeleteMixin:
         return (session_id,)
 
     def _is_empty_ended(self, scope: ProfileScope, row: Mapping[str, Any]) -> bool:
-        """The empty predicate: ended, unarchived, no stored rows."""
-        return row["ended_at"] is not None and not row["archived"] and self._message_count(scope, row) == 0
+        """The empty predicate: ended, unarchived, no stored rows (a live call's voice record counts as one)."""
+        return (row["ended_at"] is not None and not row["archived"] and self._message_count(scope, row) == 0
+                and not has_voice_record(self._backend, scope, row["session_id"]))
 
     def _sweepable(self, scope: ProfileScope, table: Mapping[str, Mapping[str, Any]]) -> list[str]:
         """The delete-empty sweep's rows: empty ones, never a pinned chat (a pinned row or a continuation its pinned segment covers)."""

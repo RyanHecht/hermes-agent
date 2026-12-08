@@ -1630,6 +1630,9 @@ export const deOverrides = {
         'Wie groß eine lokale Datei sein darf, die Desktop für Vorschauen und Bildanhänge lädt, in MB. Standard ist 16. Remote-Anhänge ohne Bild verwenden ein eigenes Limit von 256 MB. Ein sehr hoher Wert lädt die gesamte Datei in den Speicher, was die App einfrieren oder abstürzen lassen kann.',
       attachmentSizeUnit: 'MB',
       attachmentSizeLabel: 'Maximale Vorschau-/Bildladegröße in Megabyte',
+      showVoiceOnlyLinesTitle: 'Nur-Sprache-Zeilen anzeigen',
+      showVoiceOnlyLinesDesc:
+        'Zeigt, was in einem Live-Sprachanruf gesagt wurde und nie zur Chat-Nachricht wurde: Zeilen, die nur das Sprachmodell gehört oder gesprochen hat. Anrufköpfe und gesprochene Zusammenfassungen bleiben.',
       desktopReadAloudTitle: 'Antworten in dieser App vorlesen',
       desktopReadAloudDesc:
         'Liest jede fertige Antwort in Desktop vor. Derselbe Schalter wie im Eingabefeld; er gilt für alle offenen Fenster, und Ausschalten stoppt eine Antwort mitten im Satz. „Antworten vorlesen“ unten gilt für Messaging und die CLI.',
@@ -5134,6 +5137,16 @@ export const deOverrides = {
       loadingSession: 'Session wird geladen',
       showEarlier: 'Frühere Nachrichten anzeigen',
       showNewer: 'Neuere Nachrichten anzeigen',
+      voiceCall: {
+        title: 'Sprachanruf',
+        duration: minutes => `${minutes} Min.`,
+        voiceOnly: 'nur Sprache',
+        spokenByVoice: 'von der Stimme gesprochen',
+        spokenSummary: 'gesprochene Zusammenfassung',
+        fromVoice: 'per Sprache',
+        show: 'Zeilen des Sprachanrufs anzeigen',
+        hide: 'Zeilen des Sprachanrufs ausblenden'
+      },
       loadingResponse: 'Hermes lädt eine Antwort',
       loadingLocalModel: model => `${model} wird in den Speicher geladen`,
       processingPrompt: 'Verarbeite Prompt',

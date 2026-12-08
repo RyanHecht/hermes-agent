@@ -821,6 +821,7 @@ class SQLiteSessionRepository:
             empty = conn.execute(
                 "SELECT 1 FROM sessions WHERE id = ? AND title IS NULL"
                 " AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)"
+                " AND NOT EXISTS (SELECT 1 FROM voice_transcripts v WHERE v.session_id = sessions.id)"
                 " AND NOT EXISTS (SELECT 1 FROM sessions child WHERE child.parent_session_id = sessions.id)",
                 (session_id,)).fetchone()
         return empty is not None

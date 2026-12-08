@@ -127,6 +127,28 @@ describe('LiveTranscriptSync', () => {
     expect(sends).toHaveLength(2)
   })
 
+  it('a call that said nothing sends nothing (so a new chat gets no session for it)', async () => {
+    const { send, sync } = harness([])
+    sync.heard(said('user', ''))
+    await sync.finish()
+
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('says how long ago each utterance began, measured when it is sent, so a deferred one keeps its place', async () => {
+    const { advance, send, sync } = harness(['deferred', 'stored'])
+    sync.heard(said('user', 'hello'))
+    advance(400)
+    sync.heard(said('user', ' there'))
+    await sync.flush(true)
+    advance(10_000)
+    await sync.flush(true)
+
+    const [first, second] = send.mock.calls.map(([, utterances]) => utterances[0].ago_ms)
+    expect(first).toBe(400)
+    expect(second).toBe(10_400)
+  })
+
   it('stops for a profile that keeps no voice record, and after repeated failures', async () => {
     const off = harness(['off'])
     off.sync.heard(said('user', 'one'))
