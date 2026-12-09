@@ -122,7 +122,9 @@ export const enRedesign: RedesignOverlay = {
       couldNotStartSession: 'Could not start voice chat',
       liveEnded: 'Live voice chat ended',
       liveEndedConnectionLost: 'The live voice chat lost its connection.',
-      liveEndedClosed: 'The live voice chat was closed by the service.'
+      liveEndedClosed: 'The live voice chat was closed by the service.',
+      liveTranscriptWaiting: unsaved => `This chat is not saved yet, so the call has nowhere to go; ${unsaved} line(s) waiting.`,
+      liveTranscriptOff: 'Call transcripts are turned off for this agent (voice.store_live_transcript).'
     },
     native: {
       inputBody: 'The agent is waiting for your response.',
